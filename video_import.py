@@ -33,7 +33,7 @@ import yt_marker
 import ui
 import video_links
 
-VIDEO_TYPES = ["mp4", "mov", "m4v", "webm"]
+VIDEO_TYPES = ["mp4", "mov", "m4v", "webm", "mkv", "avi", "3gp", "mpg", "mpeg", "flv"]   # what ffmpeg reads; the player gets a converted copy
 TIMED_SECONDS = 30   # a held move in a playlist that counts reps starts at 30 seconds (the person can change it any time)
 # What to say for links whose video we can't take apart. One plain sentence plus the quick way out.
 _SOCIAL = {
@@ -86,6 +86,19 @@ def _publish_file(s):
     return URL_PREFIX + name
 
 
+def _media_url(s):
+    """The video's address on Streamlit's own media route (the one st.video uses): it always sends the right video type and
+    lets the player jump around, on every host. A plain file in ./static does not on some hosts, and then the browser says it
+    doesn't support the format. Must be asked for on EVERY run (Streamlit forgets a file a run didn't ask for). '' when that
+    route is not available (an older Streamlit, or no running app): the caller falls back to the file in ./static."""
+    try:
+        from streamlit import runtime
+
+        return runtime.get_instance().media_file_mgr.add(str(UPLOADS / s["file"]), "video/mp4", "bodysync-video-player")
+    except Exception:
+        return ""
+
+
 def _drop_file(name):
     if name and re.fullmatch(r"[0-9a-f]{32}\.mp4", name):      # only ever a name we made: never a path from anywhere else
         try:
@@ -94,45 +107,97 @@ def _drop_file(name):
             pass
 
 
-def _mark_on_video(s):
-    """Your own video, marked by hand: the video stays on top, Start/End (or typed times) say where each move is, and each
-    marked part becomes a move with a looping preview. Works for a video of any length: nothing is limited to a first stretch."""
-    st.caption("Play your video (speed it up to skip the talking). Mark where each move starts and ends, or type the times. "
-               "Only those parts are kept. Names, reps and tags come next.")
-    marks = yt_marker.marker(src=_publish_file(s), key="vi_marker_file", marks=s.get("marks", []))
-    if marks != s.get("marks", []):
-        s["marks"] = marks
+def _apply_marks(s, marks, labels=None):
+    """THE one place marks become moves: a looping preview for each marked part (made once, kept), and a move for each.
+    Used for the person's own taps, for suggestions, and for pasted times, so they all end up the same."""
+    full = s.get("full") or s["length"]
+    s["marks"] = marks
+    if labels is not None:
+        s["labels"] = labels
+    names = s.get("labels", {})
+    segs = [(float(m["start"]), float(min(m["end"], full))) for m in marks if m["start"] < full]
+    new = [g for g in segs if g not in s["clips"]]
+    if new:
+        with st.status("Making a preview of each move...", expanded=True) as status:
+            bar = st.progress(0.0, text="Getting ready")
+            with _temp(s["data"]) as path:
+                s["clips"].update(_cut_clips(path, new, bar, 0.0, 1.0, "Preview", maxlen=15))
+            status.update(label="Done", state="complete")
+    s["moves"] = [{"id": f"k{a:.0f}_{b:.0f}", "seg": (a, b), "name": names.get((int(a), int(b))) or f"Move {segmenter.stamp(a)}"} for a, b in segs]
+    s["exact"] = True
+
+
+def _replace_marks(s, marks, labels=None):
+    """Replace the whole list on the player (suggestions, pasted times, undo). The player is told with a new seed and reports
+    the list back; this run does not read its answer (it still holds the old list)."""
+    s["seed"], s["seeded"] = s.get("seed", 0) + 1, True
+    _apply_marks(s, marks, labels or {})
+
+
+def _suggest(s):
+    """Look through the WHOLE video for where the moves are and put them on the player as marks the person can play, retime or
+    remove, exactly like marks they made themselves. The earlier marks are kept so Undo can bring them back."""
+    before = list(s.get("marks", []))
+    with st.status("Looking through your video...", expanded=True) as status:
+        bar = st.progress(0.0, text="Getting ready")
         full = s.get("full") or s["length"]
-        segs = [(float(m["start"]), float(min(m["end"], full))) for m in marks if m["start"] < full]
-        new = [g for g in segs if g not in s["clips"]]
-        if new:
-            with st.status("Making a preview of each move...", expanded=True) as status:
-                bar = st.progress(0.0, text="Getting ready")
-                with _temp(s["data"]) as path:
-                    s["clips"].update(_cut_clips(path, new, bar, 0.0, 1.0, "Preview", maxlen=15))
-                status.update(label="Done", state="complete")
-        s["moves"] = [{"id": f"k{a:.0f}_{b:.0f}", "seg": (a, b), "name": f"Move {segmenter.stamp(a)}"} for a, b in segs]
-        s["exact"] = True
+        with _temp(s["data"]) as path:
+            good, left = segmenter.suggest(path, full, progress=lambda k, n, t: bar.progress(
+                min(k / n, 0.99), text=f"Looking at {segmenter.stamp(t)} of {segmenter.stamp(full)}"))
+        status.update(label="Done", state="complete")
+    marks = yt_marker.clean_marks([{"start": int(a), "end": min(max(int(round(b)), int(a) + 1), int(full))} for a, b in good])
+    whole = len(marks) == 1 and marks[0]["end"] - marks[0]["start"] > 0.9 * full
+    if not marks or whole:
+        s["note"] = ("I couldn't find where one move ends and the next begins: the picture hardly changes in this video. "
+                     "Play it and mark the moves yourself, or paste a list of times below.")
+        return
+    s["undo_marks"] = before if before else None
+    left_out = ", ".join(f"{segmenter.stamp(a)} to {segmenter.stamp(b)}" for a, b, _ in left)
+    s["note"] = (f"Suggested {len(marks)} move{'s' if len(marks) != 1 else ''}."
+                 + (f" Left out (title card, intro or talking): {left_out}." if left_out else "")
+                 + " Play each one and fix its times.")
+    _replace_marks(s, marks)
+
+
+def _suggest_box(s):
+    """'Suggest moves for me': the optional shortcut. The main way is still to play the video and mark each move."""
+    marked = bool(s.get("marks"))
+    if st.button("Replace my marks with suggestions" if marked else "Suggest the moves for me", key="vi_suggest", width="stretch",
+                 icon=":material/auto_awesome:"):
+        s["note"] = ""
+        _suggest(s)
         st.rerun()
+    if s.get("note"):
+        st.caption(s["note"])
+    if s.get("undo_marks") is not None and s.get("note", "").startswith("Suggested"):
+        if st.button("Undo: bring back my own marks", key="vi_suggest_undo", type="tertiary", icon=":material/undo:"):
+            _undo_suggest(s)
+            st.rerun()
 
 
-def _video_mode_box(s):
-    """Automatic cuts, or mark them yourself. A long video starts on 'mark them' (the automatic look only covers 3 minutes).
-    Each way keeps its own list, so switching back and forth loses nothing."""
-    long = (s.get("full") or 0) > segmenter.MAX_SECONDS + 1
-    mode = st.segmented_control("How to split it", ["Automatic cuts", "I'll mark them"],
-                                default="I'll mark them" if long else "Automatic cuts", key="vi_mode") or "Automatic cuts"
-    if mode == "I'll mark them":
-        if s.get("view") != "mark":
-            s["auto_moves"], s["auto_exact"], s["view"] = s["moves"], s.get("exact", False), "mark"
-            s["moves"], s["exact"] = s.get("mark_moves", []), True
-        _mark_on_video(s)
-        s["mark_moves"] = s["moves"]
-        return True
-    if s.get("view") == "mark":
-        s["mark_moves"], s["view"] = s["moves"], "auto"
-        s["moves"], s["exact"] = s.get("auto_moves", s["moves"]), s.pop("auto_exact", False)
-    return False
+def _undo_suggest(s):
+    marks = s.pop("undo_marks", None) or []
+    s["note"] = "Your own marks are back."
+    _replace_marks(s, marks)
+
+
+def _mark_on_video(s):
+    """Your own video: the video stays on top, Start/End (or typed times) say where each move is, and each marked part becomes a
+    move with a looping preview. Works for any length: nothing is limited to a first stretch. The person can also ask for
+    suggestions across the whole video; those land on the same list and are edited the same way."""
+    st.caption("Play your video (speed it up to skip the talking). Tap Start here and End here for each move, or type the times. "
+               "Only those parts are kept. Names, reps and tags come next.")
+    _suggest_box(s)
+    static = _publish_file(s)
+    seeded = s.pop("seeded", False)
+    marks = yt_marker.marker(src=_media_url(s) or static, fallback=static, key="vi_marker_file", marks=s.get("marks", []),
+                             seed=s.get("seed", 0))
+    if seeded:                # the player is only now being told the new list: what it returned is the old one
+        return
+    if marks != s.get("marks", []):
+        s["undo_marks"] = None            # their own taps: the suggestion undo no longer applies
+        _apply_marks(s, marks)
+        st.rerun()
 
 
 @contextlib.contextmanager
@@ -168,16 +233,17 @@ def page(username, pages):
 
 def _start(s):
     """Step 1: give us a video file or a link. One button."""
-    st.caption("Pick a workout video from your phone, or paste a link to a page full of exercises. "
-               "We split it into single moves for you. You can change anything before saving.")
+    st.caption("Pick a workout video from your phone or computer, or paste a link to a page full of exercises. "
+               "You mark where each move is (or ask us to suggest them), and change anything before saving.")
     up = st.file_uploader("Your video", type=VIDEO_TYPES, key=f"vi_file{s.get('n', 0)}",
-                          help="Up to 100 MB (about 10 to 20 minutes of phone video). For a longer one, paste its YouTube link instead. The video stays on this device and is never uploaded anywhere else.")
+                          help="MP4, MOV, WebM, MKV and most other video files, up to 100 MB (about 10 to 20 minutes of phone video). For a longer one, paste its YouTube link instead. The video is not kept: it is gone when you leave this page.")
     link = st.text_input("Or paste a link", key="vi_link", placeholder="https://...", max_chars=500)
     if s.get("err"):
         st.error(s["err"])
     if s.get("tip"):
         st.info(s["tip"])
-    if st.button("Find the moves", type="primary", key="vi_go", width="stretch", icon=":material/search:",
+    if st.button("Open my video" if up is not None else "Find the moves", type="primary", key="vi_go", width="stretch",
+                 icon=":material/play_circle:" if up is not None else ":material/search:",
                  disabled=not (up or link.strip())):
         s["err"], s["tip"] = "", ""
         _find(s, up, link)
@@ -277,36 +343,25 @@ def _timestamp_box(s):
 
 
 def _video_times_box(s):
-    """Own video / screen recording: paste where each move starts and stops (on this recording's clock) and each part is cut
-    out exactly and repeats on its own. The fix for sites that will not loop a section (Instagram, Pinterest...)."""
-    with st.expander("Type where each move is", expanded=bool(s.get("exact"))):
-        st.caption("One move per line: when it starts, when it ends, then its name. Only those parts are kept, and each repeats by itself.")
+    """Own video / screen recording: paste a list of where each move starts and stops (on this video's clock) and it goes onto
+    the player as marks, to check and adjust like any others. Names given on a line are kept."""
+    with st.expander("Have a list of times? Paste it"):
+        st.caption("One move per line: when it starts, when it ends, then its name.")
         st.button("Show me an example", key="vi_vtimes_ex", type="tertiary", icon=":material/lightbulb:",
                   on_click=lambda: st.session_state.update(vi_vtimes="0:06 - 0:09 Squat\n0:10 - 0:14 Lunge"))
         txt = st.text_area("Times", key="vi_vtimes", height=110, label_visibility="collapsed",
                            placeholder="0:06 - 0:09 Squat\n0:10 - 0:14 Lunge")
-        a, b = st.columns(2)
-        if a.button("Cut these", key="vi_vtimes_go", width="stretch"):
-            full = s.get("full") or s["length"]      # anywhere in the whole video, not only the part that was looked at
+        if st.button("Put these on the video", key="vi_vtimes_go", width="stretch"):
+            full = s.get("full") or s["length"]      # anywhere in the whole video
             wins = [(x, min(y, full), lab) for x, y, lab in link_meta.ranges(txt) if x < full]
-            if not wins:
+            marks = yt_marker.clean_marks([{"start": int(x), "end": int(y)} for x, y, _ in wins[:segmenter.MAX_MOVES]])
+            if not marks:
                 st.warning("I couldn't find parts inside this video. Each line needs two times, like 0:06 - 0:09.")
             else:
-                with st.status("Cutting each part...", expanded=True) as status:
-                    s["gen"] = s.get("gen", 0) + 1
-                    use = [(float(x), float(y), lab) for x, y, lab in wins[:segmenter.MAX_MOVES]]
-                    bar = st.progress(0.0, text="Getting ready")
-                    with _temp(s["data"]) as path:
-                        got = _cut_clips(path, [(x, y) for x, y, _ in use], bar, 0.0, 1.0, "Cutting part", maxlen=15)
-                    s["clips"].update(got)
-                    moves = [{"id": f"x{s['gen']}_{i}", "seg": (x, y), "name": lab or f"Move {segmenter.stamp(x)}"}
-                             for i, (x, y, lab) in enumerate(use)]
-                    bar.progress(1.0, text="All done")
-                    status.update(label=f"Cut {len(moves)} parts", state="complete")
-                s["moves"], s["exact"] = moves, True
+                labels = {(int(x), int(y)): lab for x, y, lab in wins if lab}
+                s["undo_marks"], s["note"] = (list(s.get("marks", [])) or None), ""
+                _replace_marks(s, marks, labels)
                 st.rerun()
-        if s.get("exact"):
-            b.button("Use automatic cuts", key="vi_vtimes_auto", width="stretch", on_click=_video_moves, args=(s,))
 
 
 def _marks_to_moves(s, marks):
@@ -386,7 +441,8 @@ def _cut_clips(path, segs, bar, start, span, label, maxlen=None):
 
 
 def _find_video(s, up):
-    """Read the video, find the cuts, make a preview for each move: with a story the person can follow."""
+    """Open the video: check it is one, read how long it is, and go to the player. Nothing is analysed here (that is the
+    optional 'Suggest' button), so a video of any length opens at once."""
     if not segmenter.available():
         s["err"] = "Cutting videos isn't set up on this copy of the app yet. Pictures and links still work."
         return
@@ -394,98 +450,26 @@ def _find_video(s, up):
     if not segmenter.sniff(data[:16]):
         s["err"] = "That doesn't look like a video file. Try an MP4 or MOV."
         return
-    _scan(s, data, 0.0)
-
-
-def _scan(s, data, offset):
-    """Look for the moves in MAX_SECONDS of the video starting at `offset` seconds (0 for the first look). A long video is
-    never cut off for good: the automatic look covers one stretch, and the person can look at any other stretch, or type
-    exact times anywhere in the whole video. Times are always the video's own clock (s['base'] = where this look began)."""
     with st.status("Opening your video...", expanded=True) as status:
-        # One bar for the whole job. Opening and watching are single steps we cannot measure, so they get a fixed share
-        # and a plain name; the previews (the slow part) move the bar one move at a time.
-        bar = st.progress(0.0, text="Step 1 of 3: opening your video")
         with _temp(data) as path:
             full = segmenter.duration(path)
-            if full < 1.5:
-                status.update(label="Couldn't read that video", state="error")
-                s["err"] = "That video couldn't be read, or it is too short. Try another one."
-                return
-            if offset >= full - 1.5:
-                status.update(label="That's past the end of the video", state="error")
-                s["err"] = f"The video is only {segmenter.stamp(full)} long. Pick an earlier time."
-                return
-            bar.progress(0.1, text="Step 2 of 3: watching for where one move ends and the next begins")
-            frames = segmenter.load_frames(path, offset)
-            window = min(full - offset, segmenter.MAX_SECONDS)
-            sig = (len(data), hash(data[:65536]))
-            if s.get("usual_for") != sig:     # what the whole video usually looks like, found once per video
-                s["usual"], s["usual_for"] = segmenter.usual_picture(path), sig
-            off = segmenter.off_scene(frames, s.get("usual"))      # title cards, ads, talking: not the workout
-            # cut where a title card starts and ends, drop the tiny cuts inside an intro, and fold each run of
-            # not-a-move parts into one card that starts unticked (the person can still tick it)
-            cuts = segmenter.with_scene_edges(segmenter.detect(frames), off)
-            parts = segmenter.segments(cuts, window)
-            cuts, skip = segmenter.merge_skipped(cuts, window, segmenter.flag_parts(
-                parts, off, long=window > segmenter.LONG_SECONDS, at_start=offset < 1))
-            segs = [(a + offset, b + offset) for a, b in segmenter.segments(cuts, window)]
-            clips = _cut_clips(path, segs, bar, 0.5, 0.5, f"Found {len(segs)} move{'s' if len(segs) != 1 else ''}. Step 3 of 3: preview")
-        bar.progress(1.0, text="All done")
-        status.update(label="Done", state="complete")
-    s.update(kind="video", data=data, length=window, base=offset, full=full, cuts=cuts, clips=clips, skip=skip)
+        if full < 1.5:
+            status.update(label="Couldn't read that video", state="error")
+            s["err"] = "That video couldn't be read, or it is too short. Try another one."
+            return
+        status.update(label="Opened", state="complete")
+    s.update(kind="video", data=data, length=full, base=0.0, full=full, clips={}, marks=[], labels={}, moves=[], exact=True,
+             seed=0, note="", undo_marks=None)
     for k in [k for k in st.session_state if str(k).startswith(("vi_in_", "vi_nm_"))]:
-        del st.session_state[k]           # ticks and names of the previous look belong to its cards, not these
-    s["gen"] = s.get("gen", 0) + 1     # new move ids: the old cards' names and ticks belong to the old look
-    _video_moves(s)
-
-
-def _video_moves(s):
-    """Rebuild the move list from the current cuts. Previews already made are reused; new ones are cut on demand."""
-    s["exact"] = False
-    base = s.get("base", 0.0)
-    segs = [(a + base, b + base) for a, b in segmenter.segments(s["cuts"], s["length"])]
-    missing = [g for g in segs if g not in s["clips"]]
-    if missing:
-        with _temp(s["data"]) as path:
-            for g in missing:
-                s["clips"][g] = segmenter.clip_gif(path, *g)
-    skip = s.get("skip", {})      # parts that are probably not a move, keyed by their time inside this look
-    s["moves"] = [{"id": f"v{g[0]:.2f}", "seg": g, "name": f"Move {segmenter.stamp(g[0])}",
-                   "skip": skip.get((round(g[0] - base, 2), round(g[1] - base, 2)), "")} for g in segs]
-
-
-def _scan_box(s):
-    """A video longer than the automatic look (3 minutes): say which stretch was looked at, and let the person look at another."""
-    full, base, window = s.get("full", 0), s.get("base", 0.0), s.get("length", 0)
-    if full <= segmenter.MAX_SECONDS + 1:
-        return
-    st.caption(f"Your video is {segmenter.stamp(full)} long. The automatic cuts looked at {segmenter.stamp(base)} to "
-               f"{segmenter.stamp(base + window)}. Want moves from another part?")
-    with st.container(key="keep-scan"):
-        a, b = st.columns([3, 2], vertical_alignment="bottom")
-        at = a.text_input("Look from (like 12:30)", key="vi_scan_at", placeholder=segmenter.stamp(min(base + window, full - 5)))
-        if b.button("Find moves", key="vi_scan_go", width="stretch"):
-            sec = link_meta.seconds(at) if at.strip() else base + window
-            if sec is None or sec < 0:
-                st.warning("Type a time like 12:30.")
-            else:
-                _scan(s, s["data"], float(sec))
-                st.rerun()
+        del st.session_state[k]
 
 
 # --- step 2: review and save ---------------------------------------------------------------------------
-def _edit_cuts(s, op, i):
-    """Join move i with the next one, or split it in two; then rebuild the list."""
-    s["cuts"] = segmenter.join(s["cuts"], i) if op == "join" else segmenter.split(s["cuts"], s["length"], i)
-    _video_moves(s)
-
-
 def _review(username, s):
     moves, video, link = s["moves"], s["kind"] == "video", s["kind"] == "link"
     if video:
-        if not _video_mode_box(s):          # marking by hand replaces the automatic tools below
-            _scan_box(s)
-            _video_times_box(s)
+        _mark_on_video(s)
+        _video_times_box(s)
         moves = s["moves"]
         if not moves:
             st.info("Your moves will show up here as you mark them.")
@@ -504,9 +488,7 @@ def _review(username, s):
     st.markdown(f"**{len(moves)} move{'s' if len(moves) != 1 else ''} found**")
     if s.get("more"):
         st.caption(f"This page has {s['more']} more. Save these first, then paste the link again for the rest.")
-    st.caption(("All of them are ticked." if not any(m.get("skip") for m in moves) else
-                "The ones that look like a title card or talking start unticked.") + " Untick any you don't want, or rename them."
-               + (" Two moves that are really one? Tap Join. One that is really two? Tap Split." if video and not s.get("exact") else ""))
+    st.caption("All of them are ticked. Untick any you don't want, or rename them.")
     for i, m in enumerate(moves):
         with st.container(border=True):
             if video:
@@ -518,18 +500,8 @@ def _review(username, s):
             else:
                 ui.demo(m["url"], max_h="26vh")
             st.text_input("Name", value=m["name"], key=f"vi_nm_{m['id']}", max_chars=50, label_visibility="collapsed")
-            if m.get("skip"):
-                st.caption(f":material/visibility_off: {m['skip']}. It starts unticked.")
-            st.checkbox("Include", value=not m.get("skip"), key=f"vi_in_{m['id']}")
+            st.checkbox("Include", value=True, key=f"vi_in_{m['id']}")
             _tag_editor(m, s)
-            if video and not s.get("exact"):
-                with ui.pair(f"vi-cut{i}") as (a, b):
-                    last = i == len(moves) - 1
-                    a.button("Join with next", key=f"vi_j{m['id']}", width="stretch", icon=":material/merge:", disabled=last,
-                             on_click=_edit_cuts, args=(s, "join", i))
-                    b.button("Split in two", key=f"vi_s{m['id']}", width="stretch", icon=":material/call_split:",
-                             disabled=m["seg"][1] - m["seg"][0] < 2.0 or len(moves) >= segmenter.MAX_MOVES,
-                             on_click=_edit_cuts, args=(s, "split", i))
     chosen = [m for m in moves if st.session_state.get(f"vi_in_{m['id']}", True)]
     st.markdown("**Where to save**")
     existing = session_data.routines(username)

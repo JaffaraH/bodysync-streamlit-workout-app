@@ -109,4 +109,38 @@ vp9 = tmp / "v.webm"                                                           #
 if subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=160x90:d=2:r=12", "-c:v", "libvpx", str(vp9)]).returncode == 0:
     out2 = tmp / "p2.mp4"
     assert sg.player_copy(str(vp9), str(out2)) and sg.codecs(str(out2))[0].startswith("h264/yuv420p")
+
+# every kind of video file we accept ends up as a copy every browser plays (8-bit H.264 + AAC), and is recognised by its first bytes
+# (the file's own name is never trusted). Formats whose encoder this ffmpeg lacks are skipped, not failed.
+FORMATS = [("a.mkv", ["-c:v", "libx264", "-c:a", "aac"], "webm"), ("a.avi", ["-c:v", "mpeg4", "-c:a", "mp3"], "avi"),
+           ("a.mpg", ["-c:v", "mpeg2video", "-c:a", "mp2"], "mpeg"), ("a.flv", ["-c:v", "libx264", "-c:a", "aac"], "flv"),
+           ("a.3gp", ["-c:v", "libx264", "-c:a", "aac"], "mp4"), ("a10.mp4", ["-c:v", "libx264", "-pix_fmt", "yuv420p10le", "-c:a", "aac"], "mp4"),
+           ("a.mov", ["-c:v", "libx265", "-tag:v", "hvc1", "-c:a", "aac"], "mp4")]
+made = 0
+for fname, enc, kind in FORMATS:
+    f = tmp / fname
+    r = subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=160x90:d=2:r=12", "-f", "lavfi", "-i",
+                        "sine=d=2", *enc, "-shortest", str(f)], capture_output=True)
+    if r.returncode:
+        continue
+    made += 1
+    assert sg.sniff(f.read_bytes()[:16]) == kind, (fname, sg.sniff(f.read_bytes()[:16]))
+    o = tmp / ("o_" + fname + ".mp4")
+    assert sg.player_copy(str(f), str(o)), fname
+    v, a_ = sg.codecs(str(o))
+    assert v == "h264/yuv420p" and a_.startswith("aac") and abs(sg.duration(str(o)) - 2) < 0.4, (fname, v, a_)     # 10-bit becomes 8-bit
+assert made >= 4, made
+for junk in (b"", b"abc", b"\x00" * 16, b"<html>not a video</html>", b"RIFF\x00\x00\x00\x00WAVEfmt "):
+    assert sg.sniff(junk) == "", junk
+
+# suggestions over the WHOLE video, looked at one window at a time: a 40 s video of ten 4 s moves, looked at in 30 s windows (two overlapping looks), gives
+# the same moves a single look would (every 4 s), also where a window boundary falls near a cut (window edges are overlapped)
+ten = Path(make("ten.mp4", 4.0, 10))
+seen = []
+good, left = sg.suggest(str(ten), sg.duration(str(ten)), window=30, progress=lambda k, n, t: seen.append((k, n, round(t))))
+assert len(seen) >= 2 and seen[0][0] == 0 and all(n == seen[0][1] for _, n, _ in seen)     # several looks, progress reported
+assert all(x < y for x, y in good) and good == sorted(good) and len(good) <= sg.MAX_SUGGEST
+assert all(abs(x / 4 - round(x / 4)) < 0.4 for x, _ in good) and len(good) >= 8, (good, left)   # parts start on the 4 s moves
+assert good[0][0] < 1 and good[-1][1] > 38                                                  # from the start to the end: nothing dropped
+assert sg.suggest(str(tmp / "missing.mp4"), 10)[0] in ([], [(0.0, 10.0)])                  # an unreadable file: no crash
 print("all passed")

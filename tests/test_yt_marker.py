@@ -23,3 +23,11 @@ import video_import as _vi  # noqa: E402
 _vi._drop_file("../../etc/passwd")          # a name we did not make is ignored, never deleted
 _vi._drop_file(None)
 print("all passed")
+
+# only this app's own two video addresses are ever handed to the player; anything else becomes ''
+for ok in ("/media/0a1b2c.mp4", "/app/static/uploads/" + "a" * 32 + ".mp4"):
+    assert _ym.safe_src(ok) == ok, ok
+for bad in ("", None, 5, "http://evil.test/x.mp4", "//evil.test/x.mp4", "/media/../../etc/passwd", "/media/a/b.mp4",
+            "/media/x.mp4?a=1", "javascript:alert(1)", "/app/static/uploads/", "/other/x.mp4", "/media/x.mp4\n<script>"):
+    assert _ym.safe_src(bad) == "", bad
+print("all passed")

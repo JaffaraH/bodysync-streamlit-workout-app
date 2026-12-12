@@ -47,11 +47,19 @@ def available():
 
 
 def sniff(data):
-    """File type from its first bytes, so a renamed file is not trusted: 'mp4' (also mov/m4v), 'webm' or ''."""
+    """File type from its first bytes, so a renamed file is not trusted. 'mp4' (also mov, m4v, 3gp), 'webm' (also mkv), 'avi',
+    'mpeg', 'flv', or '' when it is not a video container we read. ffmpeg decodes what is inside; the browser never sees it
+    (the player gets a converted copy)."""
     if data[4:8] == b"ftyp":
         return "mp4"
     if data[:4] == b"\x1a\x45\xdf\xa3":
         return "webm"
+    if data[:4] == b"RIFF" and data[8:12] == b"AVI ":
+        return "avi"
+    if data[:4] in (b"\x00\x00\x01\xba", b"\x00\x00\x01\xb3"):
+        return "mpeg"
+    if data[:4] == b"FLV\x01":
+        return "flv"
     return ""
 
 
@@ -287,7 +295,7 @@ def player_copy(path, out):
     starts playing before it is all downloaded. A file that is already H.264/AAC is only re-wrapped (about a second); a phone's
     HEVC .mov, a VP9 .webm and the like are converted (capped at 720 p high, so also smaller). Returns True when `out` was made."""
     video, audio = codecs(path)
-    ok = video.startswith("h264/yuv420p") and audio.split("/")[0] in ("", "aac", "mp3")
+    ok = video in ("h264/yuv420p", "h264/yuvj420p") and audio.split("/")[0] in ("", "aac", "mp3")   # 8-bit only: 10-bit H.264 won't play
     cmd = ["ffmpeg", "-loglevel", "error", "-y", *_SAFE, "-i", path, "-map", "0:v:0", "-map", "0:a:0?"]
     cmd += ["-c", "copy"] if ok else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p",
                                       "-vf", "scale=-2:'min(720,ih)'", "-c:a", "aac", "-b:a", "96k"]
@@ -298,12 +306,12 @@ def player_copy(path, out):
     return r.returncode == 0 and Path(out).exists() and Path(out).stat().st_size > 0
 
 
-def load_frames(path, start=0):
-    """The video as small pictures, uint8 (n, H, W, 3), MAX_SECONDS of it starting at `start` seconds. Empty when it can't
-    be read."""
+def load_frames(path, start=0, length=MAX_SECONDS):
+    """The video as small pictures, uint8 (n, H, W, 3), `length` seconds of it starting at `start` seconds. Empty when it
+    can't be read."""
     try:
         r = _run(["ffmpeg", "-loglevel", "error", *_SAFE, *(["-ss", f"{max(0.0, start):.2f}"] if start else []),
-                  "-t", str(MAX_SECONDS), "-i", path, "-an",
+                  "-t", str(length), "-i", path, "-an",
                   "-vf", f"fps={FPS},scale={W}:{H}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
     except (subprocess.TimeoutExpired, OSError):
         return np.zeros((0, H, W, 3), np.uint8)
@@ -321,3 +329,54 @@ def clip_gif(path, start, end, maxlen=None):
     except (subprocess.TimeoutExpired, OSError):
         return b""
     return r.stdout if r.returncode == 0 else b""
+
+
+# --- suggestions for the whole video ---------------------------------------------------------------------
+MAX_SUGGEST = MAX_MOVES   # at most this many suggested moves (the player keeps this many marks; the person can swap them)
+EDGE = 3.0             # seconds at each end of a look that are not trusted for cuts (the next look covers them)
+
+
+def suggest(path, full, window=MAX_SECONDS, progress=None):
+    """Suggest where the moves are in the WHOLE video (any length), as ([(start, end), ...], [(start, end, why), ...]):
+    the parts that look like moves, and the parts left out (title cards, intros, talking stretches) with the reason.
+    It looks at the video one `window` at a time (a little overlapping, so a move is not cut at a window's edge), then joins
+    what it found. It is a starting point for the person to correct, not an answer: on one unbroken take with no change of
+    picture it will miss moves. progress(k, n, start_seconds) is called before each look."""
+    usual = usual_picture(path)
+    off = np.zeros(int(full * FPS) + FPS, bool)
+    window = min(window, full)
+    step = max(window - 2 * EDGE, 1.0)
+    starts = [0.0]
+    while starts[-1] + window < full - 0.5:
+        starts.append(starts[-1] + step)
+    starts[-1] = max(0.0, full - window)          # the last look is a full window too: a short one finds cuts that are not there
+    # Each look answers only for the stretch up to the middle of its overlap with the next one, so no cut is found twice
+    edges = [0.0] + [(starts[k + 1] + starts[k] + window) / 2 for k in range(len(starts) - 1)] + [full + 1]
+    raw = []
+    for k, st in enumerate(starts):
+        if progress:
+            progress(k, len(starts), st)
+        frames = load_frames(path, st, window)
+        if not len(frames):
+            continue
+        i0 = int(round(st * FPS))
+        o = off_scene(frames, usual)
+        off[i0:i0 + len(o)] |= o[:len(off) - i0]
+        raw += [st + c for c in detect(frames) if edges[k] <= st + c < edges[k + 1]]
+    off = off[:int(full * FPS)]
+    gap = LONG_MIN_GAP if full > LONG_SECONDS else MIN_GAP
+    while True:                                   # join the looks: keep a cut only if it is far enough from the one before
+        cuts = []
+        for c in sorted(raw):
+            if not cuts or c - cuts[-1] >= gap:
+                cuts.append(round(c, 2))
+        cuts = with_scene_edges(cuts, off)
+        segs = segments(cuts, full)
+        why = flag_parts(segs, off, long=full > LONG_SECONDS, at_start=True)
+        cuts, skip = merge_skipped(cuts, full, why)
+        good = [g for g in segments(cuts, full) if (round(g[0], 2), round(g[1], 2)) not in skip]
+        if len(good) <= MAX_SUGGEST or gap > full:
+            break
+        gap *= 1.5                                # too many: ask for longer moves until the list is a sensible size
+    left_out = [(a, b, why) for (a, b), why in sorted(skip.items())]
+    return good[:MAX_SUGGEST], left_out

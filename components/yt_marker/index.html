@@ -56,7 +56,7 @@
   const send = (type, extra) => window.parent.postMessage(Object.assign({isStreamlitMessage:true, type}, extra), "*");
   const $ = id => document.getElementById(id);
   const HINT = $("hint").innerHTML;
-  let marks = [], player = null, videoId = null, ready = false, removed = null, undoTimer = null;
+  let marks = [], player = null, videoId = null, ready = false, removed = null, undoTimer = null, lastSeed = null;
   const fmt = s => Math.floor(s/60) + ":" + String(Math.floor(s%60)).padStart(2, "0");
   // "1:05" -> 65, "65" -> 65, "1:02:03" -> 3723; anything else -> null
   function parse(t) {
@@ -125,7 +125,7 @@
   $("fwd").onclick = () => player && player.seekTo(player.getCurrentTime() + 10, true);
   // A video file this app is serving (the person's own upload): same buttons, a plain <video> instead of YouTube's player.
   // It answers the few questions the page asks of YouTube's player, so everything above works for both.
-  function loadFile(src) {
+  function loadFile(src, fallback) {
     videoId = src;
     const v = document.createElement("video");
     v.src = src; v.controls = true; v.playsInline = true; v.preload = "metadata";
@@ -135,10 +135,16 @@
     player = {getCurrentTime: () => v.currentTime, getDuration: () => v.duration || 0, seekTo: t => { v.currentTime = t; },
               playVideo: () => v.play(), setPlaybackRate: r => { v.playbackRate = r; }};
     v.onloadedmetadata = () => { ready = true; status(""); };
-    // Say WHY, so a failure can be told apart: the file isn't there (404), the server refused, or the browser can't decode it.
+    let triedOther = !fallback;
+    // Say WHY, so a failure can be told apart: the file isn't there (404), the server sent it as the wrong type, or the
+    // browser can't decode it. Try the second address first if there is one.
     v.onerror = async () => {
+      if (!triedOther) { triedOther = true; v.src = fallback; return; }
       let http = "";
-      try { http = " (the server answered " + (await fetch(src, {method: "HEAD"})).status + ")"; } catch (e) { http = " (the server could not be reached)"; }
+      try {
+        const r = await fetch(v.currentSrc || v.src, {method: "HEAD"});
+        http = " (the server answered " + r.status + ", sending it as " + (r.headers.get("content-type") || "no type") + ")";
+      } catch (e) { http = " (the server could not be reached)"; }
       const why = {1: "it was stopped", 2: "the connection dropped", 3: "the picture could not be decoded", 4: "this browser does not support its format"}[v.error && v.error.code] || "unknown reason";
       status("This video can't be played here: " + why + http + ". Try another browser, or an H.264 MP4.");
     };
@@ -158,8 +164,10 @@
   window.addEventListener("message", e => {
     if (!e.data || e.data.type !== "streamlit:render") return;
     const a = e.data.args || {};
-    if (a.src && a.src !== videoId) { loadFile(a.src); marks = a.marks || []; paint(); }
-    else if (a.video_id && a.video_id !== videoId) { load(a.video_id); marks = a.marks || []; paint(); }
+    if (a.src && a.src !== videoId) { loadFile(a.src, a.fallback); marks = a.marks || []; lastSeed = a.seed; paint(); if (marks.length) emit(); }
+    else if (a.video_id && a.video_id !== videoId) { load(a.video_id); marks = a.marks || []; lastSeed = a.seed; paint(); }
+    // The page replaced the list (suggestions, pasted times, undo of those): take it, and report it back so both agree.
+    else if (a.seed !== undefined && a.seed !== lastSeed) { lastSeed = a.seed; marks = a.marks || []; removed = null; emit(); }
   });
   send("streamlit:componentReady", {apiVersion: 1});
   paint();
