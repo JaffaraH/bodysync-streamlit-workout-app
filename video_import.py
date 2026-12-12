@@ -151,11 +151,11 @@ def _suggest(s):
         s["note"] = ("I couldn't find where one move ends and the next begins: the picture hardly changes in this video. "
                      "Play it and mark the moves yourself, or paste a list of times below.")
         return
-    s["undo_marks"] = before if before else None
+    s["undo_marks"] = before          # [] is fine: Undo then clears the suggestions, so a list they don't like is never stuck
     left_out = ", ".join(f"{segmenter.stamp(a)} to {segmenter.stamp(b)}" for a, b, _ in left)
-    s["note"] = (f"Suggested {len(marks)} move{'s' if len(marks) != 1 else ''}."
-                 + (f" Left out (title card, intro or talking): {left_out}." if left_out else "")
-                 + " Play each one and fix its times.")
+    s["note"] = (f"Suggested {len(marks)} move{'s' if len(marks) != 1 else ''}. This is a guess, not perfect: "
+                 "play each one and change its times, remove any you don't want, or undo them all."
+                 + (f" Left out (title card, intro or talking): {left_out}." if left_out else ""))
     _replace_marks(s, marks)
 
 
@@ -170,14 +170,15 @@ def _suggest_box(s):
     if s.get("note"):
         st.caption(s["note"])
     if s.get("undo_marks") is not None and s.get("note", "").startswith("Suggested"):
-        if st.button("Undo: bring back my own marks", key="vi_suggest_undo", type="tertiary", icon=":material/undo:"):
+        if st.button("Undo: bring back my own marks" if s["undo_marks"] else "Undo: remove these suggestions",
+                     key="vi_suggest_undo", type="tertiary", icon=":material/undo:"):
             _undo_suggest(s)
             st.rerun()
 
 
 def _undo_suggest(s):
     marks = s.pop("undo_marks", None) or []
-    s["note"] = "Your own marks are back."
+    s["note"] = "Your own marks are back." if marks else "Suggestions removed. Mark the moves yourself, or try Suggest again."
     _replace_marks(s, marks)
 
 

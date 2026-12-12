@@ -125,10 +125,15 @@
   $("fwd").onclick = () => player && player.seekTo(player.getCurrentTime() + 10, true);
   // A video file this app is serving (the person's own upload): same buttons, a plain <video> instead of YouTube's player.
   // It answers the few questions the page asks of YouTube's player, so everything above works for both.
+  // The app's own address, wherever it is hosted: this page lives at <app>/component/<name>/index.html. A path starting with "/"
+  // would go to the site's root, which is wrong when the app sits under a prefix (Streamlit Community Cloud serves it under
+  // /~/+/): the site then answers with its own web page instead of the video.
+  const APP = new URL("../../", location.href);
+  const here = a => a ? new URL(String(a).replace(/^\//, ""), APP).href : "";
   function loadFile(src, fallback) {
     videoId = src;
     const v = document.createElement("video");
-    v.src = src; v.controls = true; v.playsInline = true; v.preload = "metadata";
+    v.src = here(src); v.controls = true; v.playsInline = true; v.preload = "metadata";
     v.style.cssText = "width:100%;height:100%;object-fit:contain;background:#000";
     $("player").appendChild(v);
     $("player").style.aspectRatio = "16/10";
@@ -139,14 +144,26 @@
     // Say WHY, so a failure can be told apart: the file isn't there (404), the server sent it as the wrong type, or the
     // browser can't decode it. Try the second address first if there is one.
     v.onerror = async () => {
-      if (!triedOther) { triedOther = true; v.src = fallback; return; }
-      let http = "";
+      if (!triedOther) { triedOther = true; v.src = here(fallback); return; }
+      let why = {1: "it was stopped", 2: "the connection dropped", 3: "the picture could not be decoded", 4: "this browser does not support its format"}[v.error && v.error.code] || "unknown reason";
       try {
-        const r = await fetch(v.currentSrc || v.src, {method: "HEAD"});
-        http = " (the server answered " + r.status + ", sending it as " + (r.headers.get("content-type") || "no type") + ")";
-      } catch (e) { http = " (the server could not be reached)"; }
-      const why = {1: "it was stopped", 2: "the connection dropped", 3: "the picture could not be decoded", 4: "this browser does not support its format"}[v.error && v.error.code] || "unknown reason";
-      status("This video can't be played here: " + why + http + ". Try another browser, or an H.264 MP4.");
+        const r = await fetch(v.currentSrc || v.src, {method: "HEAD"}), type = r.headers.get("content-type") || "";
+        if (!type.startsWith("video/")) why = "the app sent a web page instead of the video";
+      } catch (e) { why = "the app could not be reached"; }
+      status("The video could not be loaded here (" + why + "). Pick the same video file below: it plays right here on your device and nothing is uploaded.");
+      showLocalPicker(v);
+    };
+  }
+  // Last resort, so the page never dead-ends: play the file straight from the person's own device (no server involved).
+  function showLocalPicker(v) {
+    if ($("localpick")) return;
+    const box = document.createElement("div"); box.id = "localpick"; box.className = "chip";
+    box.innerHTML = '<b>Play it from this device</b><div class="row"><input id="localfile" type="file" accept="video/*,.mov,.mkv"></div>';
+    $("player").after(box); fit();
+    $("localfile").onchange = e => {
+      const f = e.target.files && e.target.files[0]; if (!f) return;
+      v.onerror = () => status("This browser can't play that file. Try another browser, or a phone recording saved as MP4.");
+      v.src = URL.createObjectURL(f); box.remove(); status(""); fit();
     };
   }
   function load(id) {
