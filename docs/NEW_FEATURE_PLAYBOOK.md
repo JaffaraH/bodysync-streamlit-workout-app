@@ -22,7 +22,10 @@ on the shared templates, then try to break it before showing it.** Follow it in 
 |---|---|---|
 | Any exercise the person adds, from any source | `make_custom(...)`: library muscle + equipment, personal `tags`, `source`, optional `link` | `exercise_data.py` |
 | Tags for an imported move | `tagger.tag(name, hint, library)`: copies a lookalike, else keywords, else asks | `tagger.py` |
-| Search / filter exercises | `exercise_picker.search` (Muscle, Body area, Equipment, Your tags...) | `exercise_picker.py` |
+| Search / filter exercises | `exercise_picker.search` (Muscle, Body area, Equipment, Your tags...); the matching and ranking is `exercise_search.rank` (muscle/equipment words, plurals, typos, best first) | `exercise_picker.py`, `exercise_search.py` |
+| The person's own version of a LIBRARY exercise (name, picture, steps, tags) | `exercise_overrides` + `exercise_data.shown_name(...)` to SHOW a name (never as a key), `exercise_picker.customize_button_row` for the buttons, `reset_override` for Reset + Undo | `exercise_overrides.py`, `exercise_data.py`, `exercise_picker.py` |
+| Store pictures/GIFs a person gave | `exercise_data.process_pictures` (also used by `make_custom`) | `exercise_data.py` |
+| Rename / hide a suggested workout | `curated_prefs` (ids stay the key) | `curated_prefs.py`, `today.py` |
 | Classify and sanitise a pasted address | `video_links.classify`, `link_meta.canonical` | `video_links.py`, `link_meta.py` |
 | Fetch anything from the internet | `page_import.fetch` (public hosts only, every redirect re-checked, size caps) | `page_import.py` |
 | Two buttons side by side | `ui.pair` | `ui.py` |

@@ -15,7 +15,7 @@ import session_data
 import skills_logic as sk
 import training
 import ui
-from exercise_data import find_exercise, load_exercises, prepare_minis
+from exercise_data import find_exercise, load_exercises, prepare_minis, shown_name
 
 KEY = "pb"
 PAGE = 25
@@ -178,7 +178,7 @@ def _step_pick(username, s):
     st.title("Add exercises", anchor=False)
     found, q = exercise_picker.search(username, load_exercises(), "pk")
     picked = s["picked"]
-    st.caption(f"{len(found)} exercise{'s' if len(found) != 1 else ''}, A to Z. Tap to add or remove.")
+    st.caption(f"{len(found)} exercise{'s' if len(found) != 1 else ''}, {'best match first' if q else 'A to Z'}. Tap to add or remove.")
 
     ladders = sk.all_ladders(session_data.custom_skills(username))
     mine = [lid for lid, g in session_data.skills(username).items() if lid in ladders and not g.get("done")]
@@ -201,12 +201,12 @@ def _step_pick(username, s):
     minis = prepare_minis(shown)
     letter = None
     for e in shown:
-        first = e["name"][:1].upper()
-        if first != letter:
+        first = shown_name(e)[:1].upper()
+        if not q and first != letter:   # letters only for the A to Z list; a search is ordered by match
             letter = first
             st.markdown(f'<div class="bs-letter">{html.escape(letter)}</div>', unsafe_allow_html=True)   # a custom name can start with '<'
         on = e["name"] in picked
-        opened, _ = ui.tap_row(f"pb-{ui.row_key(e)}", minis.get(e["name"]), e["name"], exercise_picker.describe(e),
+        opened, _ = ui.tap_row(f"pb-{ui.row_key(e)}", minis.get(e["name"]), shown_name(e), exercise_picker.describe(e),
                                end="check_circle" if on else "add_circle", end_on=on)
         if opened:
             if on:
@@ -271,7 +271,7 @@ def _step_list(username, s):
                           disabled=i == len(s["picked"]) - 1, on_click=_move, args=(s, i, 1))
             with pic:
                 ui.thumb(minis[name], "sm") if minis.get(name) else ui.icon_thumb("fitness_center")
-            nm.html(f'<div class="bs-pbname">{ui.html.escape(name)}'
+            nm.html(f'<div class="bs-pbname">{ui.html.escape(shown_name(name))}'
                     f'<small>{ui.html.escape(exercise_picker.describe(ex) if ex else "")}</small></div>')
             if sw.button("", key=f"pb_sw_{i}", icon=":material/swap_horiz:", help="Swap for a similar exercise"):
                 exercise_picker.swap_dialog(name, hold, s["picked"], lambda new, i=i, old=name: _swap(s, i, old, new))

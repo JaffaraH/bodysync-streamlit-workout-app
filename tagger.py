@@ -141,6 +141,18 @@ def why(t):
     return m, e
 
 
+def clean_tags(tags, limit=8):
+    """Personal tags: trimmed, one space between words, 20 characters, no repeats (any capitals), at most `limit`."""
+    out, seen = [], set()
+    for t in tags or []:
+        t = re.sub(r"\s+", " ", str(t)).strip()[:20]
+        if t and t.lower() not in seen:
+            seen.add(t.lower())
+            out.append(t)
+    return out[:limit]
+
+
+
 # --- timed moves (held, not repeated) ------------------------------------------------------------------------
 _HOLD = re.compile(r"\b(hold|holds|wall[- ]?sit|isometric|dead[- ]?hang|l[- ]?sit|static|plank)\b", re.I)
 _MOVING = re.compile(r"\b(jacks?|taps?|walks?|up|ups|to|row|rows|reach|climbers?|rotation|twist|dips?|knee|raise)\b", re.I)
@@ -171,8 +183,12 @@ def match(exercise, words, regions=(), tags=()):
     Words match the name or any personal tag (so typing 'warm' finds a move tagged 'warm-up'); every word must match.
     Empty regions / tags mean 'any'."""
     hay = f"{exercise.get('name', '')} {' '.join(exercise.get('tags') or [])}".lower()
-    if not all(w in hay for w in words):
-        return False
+    return all(w in hay for w in words) and fits(exercise, regions, tags)
+
+
+def fits(exercise, regions=(), tags=()):
+    """True when the exercise is in one of the chosen body regions and has one of the chosen personal tags (empty = any).
+    The picker's search (exercise_search) decides which words match; this decides the two filters that are not words."""
     if regions and not (set(regions) & regions_of(exercise)):
         return False
     mine = {t.lower() for t in exercise.get("tags") or []}

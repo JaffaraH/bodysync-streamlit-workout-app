@@ -14,13 +14,14 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+import curated_prefs
 import research
 import session_data
 import skills_logic as sk
 import targets
 import training
 import ui
-from exercise_data import find_exercise, mini_url
+from exercise_data import find_exercise, mini_url, shown_name
 
 CSS = """<style>
 .pg-stats { display: flex; gap: .5rem; margin: .6rem 0 .4rem; }
@@ -214,7 +215,7 @@ def chart_section(sets, strength, unit):
     names = sorted((n for n in counts if muscle == "All muscles" or muscle in ((find_exercise(n) or {}).get("primaryMuscles") or [])),
                    key=lambda n: (-counts[n], n))
     pick = c2.selectbox("Exercise", [ALL] + names, key="pg_lift2",
-                        format_func=lambda n: n if n == ALL else f"{n} ({counts[n]}×)")
+                        format_func=lambda n: n if n == ALL else f"{shown_name(n)} ({counts[n]}×)")
     color = "#A070F0" if ui.is_dark() else "#7C3AED"  # validated single-series colour for each theme
     if pick == ALL:
         today = date.today()
@@ -392,7 +393,7 @@ def _week_key(username, title, names):
 
     if title in session_data.routines(username):
         return f"rt:{title}"
-    w = next((x for x in today_page.curated() if x["title"] == title), None)
+    w = next((x for x in today_page.curated() if curated_prefs.is_named(x, title)), None)
     if w:
         return f"cur:{w['id']}"
     for n in names:
@@ -407,7 +408,7 @@ def _session_dialog(username, pages, sess, unit, title):
     st.markdown(f"**{ui.md_escape(title)}**  ·  {_day(sess['performed_at']).strftime('%A %d %B %Y')}")
     for name in dict.fromkeys(s["exercise"] for s in sess["sets"]):
         rows = [s for s in sess["sets"] if s["exercise"] == name]
-        st.markdown(f"**{name.replace('Skill: ', '').replace('Walk: ', '')}**")
+        st.markdown(f"**{shown_name(name.replace('Skill: ', '').replace('Walk: ', ''))}**")
         st.caption("  ·  ".join(
             (f"{r['reps']}" if sess["day_type"] == "skill" else training.amount(r["weight"], r["reps"], unit, training.kind_of(name, sess["day_type"])))
             + (" (PR)" if r["is_pr"] else "")

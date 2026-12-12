@@ -60,4 +60,14 @@ import exercise_data as ed  # noqa: E402
 x = ed.make_custom("<script>alert(1)</script>", "chest", "body only", False, "", [], tags=["<b>x</b>"] * 30, source="javascript:alert(1)" * 50,
                    link={"kind": "youtube", "url": "https://www.youtube.com/watch?v=ay15dc2cvm0", "start": 5, "end": 9})
 assert len(x["tags"]) == 1 and len(x["source"]) <= 200 and x["link"]["start"] == 5
+
+# a person's own version of a library exercise (typed text, and saved data that someone hand-edited): never raises, always bounded
+import exercise_overrides as xo  # noqa: E402
+import exercise_search as xs  # noqa: E402
+for a in NASTY + RAND:
+    one = xo.make(a, a, [a, a], [a], a)
+    assert isinstance(one, dict) and len(one.get("title", "")) <= xo.TITLE_MAX and len(one.get("instructions", [])) <= xo.STEPS_MAX
+    assert isinstance(xo.clean({"id": {"title": a, "instructions": a, "tags": a, "photos": a, "demo": a}}), dict)
+    assert isinstance(xo.clean(a), dict) and xo.apply({"name": "X"}, {"title": a}) is not None
+    assert xs.score({"name": a, "tags": [a], "primaryMuscles": [a]}, a) >= 0 and isinstance(xs.rank([{"name": "Plank"}], a), list)
 print("all passed")

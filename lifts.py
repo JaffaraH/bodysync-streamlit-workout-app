@@ -15,7 +15,7 @@ import playlist_builder
 import video_import
 import warmups
 import ui
-from exercise_data import exercise_gif, find_exercise, load_exercises, mini_url, prepare_minis, anim_url, thumb_url
+from exercise_data import exercise_gif, find_exercise, load_exercises, mini_url, prepare_minis, anim_url, shown_name, thumb_url
 
 DAYS = ["upper", "lower", "core"]
 FILTERS = ["All", "Upper", "Lower", "Core"]
@@ -112,7 +112,7 @@ def _lifts_tab(username, pages, lifts, unit):
         hist = _history(sets, name)
         best = training.amount(lift["pr_weight"], lift["pr_reps"], unit) if lift.get("pr_weight") else "No best set yet"
         last = f"last {_ago(training.days_since(hist[-1]['performed_at']))}" if hist else "not done yet"
-        opened, _ = ui.tap_row(f"lift{n}", thumbs.get(name), name, f"Best {best}  ·  {last}")
+        opened, _ = ui.tap_row(f"lift{n}", thumbs.get(name), shown_name(name), f"Best {best}  ·  {last}")
         if opened:
             _open(name)
             st.rerun()
@@ -142,7 +142,7 @@ def _label_item(username, name):
         import skills_logic as sk_
         lad = sk_.all_ladders(session_data.custom_skills(username)).get(name[7:])
         return f"{lad['title']} practice" if lad else "Skill practice"
-    return name
+    return shown_name(name)
 
 
 def _playlist_parts(username, name):
@@ -645,7 +645,7 @@ def _row(lift, unit, thumbs, sets):
         if thumbs.get(name):
             with pic:
                 ui.thumb(thumbs[name], "sm")
-        info.markdown(f"**{name}**")
+        info.markdown(f"**{shown_name(name)}**")
         info.caption(f"{last}  ·  {lift['sets']} × {lift['rep_low']}-{lift['rep_high']} reps")
         act.button(best, key=f"open_{abs(hash(name))}", on_click=_open, args=(name,), type="tertiary",
                    icon=":material/chevron_right:", icon_position="right", help=f"Open {name}")

@@ -100,6 +100,9 @@ def main():
     st.session_state.update(username=username, display=display, logged_in=True)
     try:  # the first Google Drive call: if Google refuses it, say why instead of crashing
         exercise_data.set_custom(session_data.settings(username).get("custom_exercises"))  # your own exercises
+        exercise_data.set_overrides(session_data.exercise_overrides(username))  # your own version of library exercises
+        import today as _today
+        _today.set_curated_prefs(session_data.settings(username).get("curated_prefs"))  # renamed / hidden suggestions
         if "sess" not in st.session_state and not st.session_state.get("_live_checked"):
             st.session_state["_live_checked"] = True  # once per visit: bring back a workout left unfinished
             live = session_data.load_live(username)

@@ -1,9 +1,10 @@
 import streamlit as st
 
+import exercise_picker
 import session_data
 import ui
 from exercise_data import (
-    exercise_gif, find_exercise, has_demo, load_exercises, prepare_demos, prepare_thumbs, update_database,
+    exercise_gif, find_exercise, has_demo, load_exercises, prepare_demos, prepare_thumbs, shown_name, update_database,
 )
 
 PAGE_SIZE = 6  # cards per page: short enough to scan on a phone (the database has ~870 exercises)
@@ -14,6 +15,7 @@ def workouts_page(username, pages):
     ui.back_to_you(pages, forms=("ex_new", "yc_new", "ex_bulk", "yc_bulk"))  # Back closes an open create form first
     st.title("Exercise library")
     st.caption("Look up any move. Save it for later, or add it to a playlist.")
+    ui.undo_bar()   # "Removed / reset ... Undo", for every section of this page
     section = st.segmented_control("Section", SECTIONS, default=SECTIONS[0], key="wk_section", label_visibility="collapsed")
     if (section or SECTIONS[0]) == "Saved":
         saved_workouts_view(username, pages)
@@ -69,7 +71,7 @@ def exercise_card(username, exercise, prefix, pages=None):
             else:
                 st.caption("No demo image for this exercise yet.")
         with info_col:
-            st.subheader(exercise["name"], anchor=False)
+            st.subheader(shown_name(exercise), anchor=False)
             ui.badges(exercise.get("level"), exercise.get("equipment"), exercise.get("category"))
             primary = ", ".join(exercise.get("primaryMuscles") or [])
             secondary = ", ".join(exercise.get("secondaryMuscles") or [])
@@ -79,6 +81,7 @@ def exercise_card(username, exercise, prefix, pages=None):
                 for i, step in enumerate(exercise.get("instructions") or [], 1):
                     st.markdown(f"{i}. {step}")
             _save_button(username, exercise, prefix)
+            exercise_picker.customize_button_row(username, exercise, prefix)
             if pages:
                 _add_to_playlist(username, exercise, prefix, pages)
 
@@ -108,7 +111,6 @@ def _add_to_playlist(username, exercise, prefix, pages):
 
 # --- Explore ------------------------------------------------------------------
 def explore_workouts(username, pages=None):
-    import exercise_picker
 
     filtered, q = exercise_picker.search(username, load_exercises(), "ex", only_with_demo=False)
     sig_extra = tuple(tuple(st.session_state.get(f"ex_{k}") or ()) for k in ("mus", "eq", "cat", "lvl")) + (
@@ -180,10 +182,8 @@ def saved_workouts_view(username, pages=None):
 # --- your own exercises -------------------------------------------------------------------------
 def yours_view(username):
     """Exercises you made (also creatable from any exercise picker). They show up everywhere you pick exercises."""
-    import exercise_picker
     from exercise_data import custom_list, mini_url, set_custom
 
-    ui.undo_bar()
     exercise_picker.create_form(username, "yc", load_exercises())
     mine = custom_list()
     if mine:

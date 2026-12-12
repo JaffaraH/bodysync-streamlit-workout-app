@@ -14,7 +14,7 @@ from PIL import Image, UnidentifiedImageError
 import ai
 import session_data
 import ui
-from exercise_data import find_exercise, load_exercises, prepare_minis
+from exercise_data import find_exercise, load_exercises, prepare_minis, shown_name
 
 GOALS = ["Build muscle", "Get stronger", "Lose weight", "Build stamina", "Move better"]
 FOCUS = ["Chest", "Back", "Shoulders", "Arms", "Glutes", "Legs", "Abs and core"]
@@ -161,7 +161,7 @@ def _show_plan(username, pages, plan):
         with st.container(border=True):
             st.markdown(f"**{ui.no_media(title)}**" + (f"  ·  :green[saved as {saved}]" if saved else ""))
             minis = prepare_minis([find_exercise(n) for n, *_ in moves])
-            ui.tracklist([(minis.get(n), n, f"{s} × {r} s" if sec else f"{s} × {r} reps") for n, s, r, sec in moves])
+            ui.tracklist([(minis.get(n), shown_name(n), f"{s} × {r} s" if sec else f"{s} × {r} reps") for n, s, r, sec in moves])
             if skipped:
                 st.caption(f"{skipped} suggestion{'s' if skipped != 1 else ''} weren't in the library and were left out.")
             if not saved:

@@ -63,7 +63,10 @@ def _by_lower_name():
 def find_exercise(name):
     """The exercise with this name: yours first, then the library. Capitals don't matter for the library ('Arm circles' finds
     'Arm Circles'), so a skill's warm-up list and the library never miss each other over a capital letter."""
-    return custom_by_name().get(name) or _by_name().get(name) or _by_lower_name().get((name or "").strip().lower())
+    mine = custom_by_name().get(name)
+    if mine:
+        return mine
+    return personal(_by_name().get(name) or _by_lower_name().get((name or "").strip().lower()))
 
 
 # --- exercises people create themselves ---------------------------------------------------------------
@@ -83,6 +86,68 @@ def custom_by_name():
 
 def custom_list():
     return list(custom_by_name().values())
+
+
+# --- the person's own version of a LIBRARY exercise (see exercise_overrides.py) ----------------------------
+# Kept under their preferences key "exercise_overrides" {library id: {title, instructions, tags, photos, demo}}. The library
+# NAME stays the key for history and playlists; `shown_name(...)` is what to show. homepage.py loads it once per run.
+def set_overrides(raw):
+    """Load the person's overrides into this session (damaged data is cleaned, never raised on)."""
+    import exercise_overrides
+
+    ov = exercise_overrides.clean(raw)
+    by_id = {e["id"]: e for e in load_exercises() if e.get("id")}
+    st.session_state["_ex_over"] = ov
+    st.session_state["_ex_titles"] = exercise_overrides.titles(ov, by_id)
+    st.session_state.pop("_custom_media", None)
+
+
+def overrides():
+    try:
+        return st.session_state.get("_ex_over") or {}
+    except Exception:  # outside a Streamlit run (tests)
+        return {}
+
+
+def personal(record):
+    """A library record as THIS person sees it (their name, picture, steps, tags), or the record itself when untouched."""
+    import exercise_overrides
+
+    if not record:
+        return record
+    return exercise_overrides.apply(record, overrides().get(record.get("id")))
+
+
+def original(name):
+    """The untouched library record for a name (what Reset brings back), or None. Never includes the person's changes."""
+    return _by_name().get(name)
+
+
+def with_overrides(exercises):
+    """Every exercise in the list as this person sees it. Their own (custom) exercises pass through."""
+    ov = overrides()
+    if not ov:
+        return list(exercises)
+    import exercise_overrides
+
+    return [exercise_overrides.apply(e, ov.get(e.get("id"))) for e in exercises]
+
+
+def shown_name(x):
+    """What to SHOW for an exercise: the person's own name for it if they gave one, else its name. x is a name (as stored in
+    history, playlists, plans) or an exercise record. Never use it as a key: the library name is the key."""
+    try:
+        titles = st.session_state.get("_ex_titles") or {}
+    except Exception:
+        titles = {}
+    if isinstance(x, dict):
+        return x.get("title") or titles.get(x.get("name")) or x.get("name") or ""
+    return titles.get(x, x) if isinstance(x, str) else x
+
+
+def _own_media(exercise):
+    """True when this record's pictures live in the person's data (their own exercise, or a library one they re-pictured)."""
+    return bool(exercise and (exercise.get("custom") or exercise.get("own_media")))
 
 
 def _custom_holds():
@@ -118,14 +183,13 @@ def _gif_demo(f):
     return base64.b64encode(buf.getvalue()).decode()
 
 
-def make_custom(name, muscle, equipment, hold, steps, photos, keep_demo=None, tags=None, source="", link=None):
-    """THE template for any exercise the person adds, from any source (own photos, GIFs, a video, a web page): one record
-    shape, tagged with the library's own muscle and equipment words, plus personal tags (tags) and where it came from
-    (source). A custom exercise in the same shape as the database's. photos: up to two images (start, finish): uploaded
-    files, or photos it already had (base64 text, when editing)."""
+def process_pictures(photos, keep_demo=None):
+    """THE template for turning what a person gave us into stored pictures: (pics, demo). photos: up to two uploaded files
+    (start, finish) or photos already stored (base64 text); one animated GIF stands alone as `demo` (its first frame is the
+    still). keep_demo: the GIF to keep when editing without new pictures. Used for your own exercises and for personalised
+    library exercises, so both behave the same. Raises ValueError for a GIF that is too big, OSError for an unreadable file."""
     import base64
     import io
-    import re
 
     files = [f for f in photos if not isinstance(f, str)]
     demo = None
@@ -146,6 +210,17 @@ def make_custom(name, muscle, equipment, hold, steps, photos, keep_demo=None, ta
         buf = io.BytesIO()
         img.save(buf, "JPEG", quality=72)
         pics.append(base64.b64encode(buf.getvalue()).decode())
+    return pics, demo
+
+
+def make_custom(name, muscle, equipment, hold, steps, photos, keep_demo=None, tags=None, source="", link=None):
+    """THE template for any exercise the person adds, from any source (own photos, GIFs, a video, a web page): one record
+    shape, tagged with the library's own muscle and equipment words, plus personal tags (tags) and where it came from
+    (source). A custom exercise in the same shape as the database's. photos: up to two images (start, finish): uploaded
+    files, or photos it already had (base64 text, when editing)."""
+    import re
+
+    pics, demo = process_pictures(photos, keep_demo)
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "exercise"
     # the id carries a short code of the full name: "Push-up" and "push up!" make the same slug but are different exercises,
     # and two rows with one id crashed the pickers (duplicate widget key)
@@ -157,15 +232,7 @@ def make_custom(name, muscle, equipment, hold, steps, photos, keep_demo=None, ta
             **({"link": link} if link else {})}   # link: a video on another site, shown with that site's own player
 
 
-def clean_tags(tags, limit=8):
-    """Personal tags: trimmed, one space between words, 20 characters, no repeats (any capitals), at most `limit`."""
-    out, seen = [], set()
-    for t in tags or []:
-        t = re.sub(r"\s+", " ", str(t)).strip()[:20]
-        if t and t.lower() not in seen:
-            seen.add(t.lower())
-            out.append(t)
-    return out[:limit]
+from tagger import clean_tags  # noqa: E402,F401  (one template for personal tags; lives in tagger so pure modules can use it)
 
 
 def all_tags():
@@ -181,13 +248,18 @@ def _custom_media(exercise, size=None, labels=False):
     pics = exercise.get("photos") or []
     if not pics:
         return None
-    key = (exercise["id"], exercise.get("name"), size, labels, len(pics), bool(exercise.get("demo")), len(exercise.get("demo") or ""))   # name too: older saves can share an id
+    key = (exercise["id"], exercise.get("name"), exercise.get("title"), size, labels, len(pics), bool(exercise.get("demo")), len(exercise.get("demo") or ""))   # name too: older saves can share an id
     cache = st.session_state.setdefault("_custom_media", {})
     if key in cache:
         return cache[key]
-    if exercise.get("demo") and not size:  # an uploaded GIF plays as it is (small pictures use its first frame)
+    if exercise.get("demo") and not size:  # an uploaded GIF plays as it is
         cache[key] = "data:image/webp;base64," + exercise["demo"]
         return cache[key]
+    if exercise.get("demo"):  # list rows: the same GIF moves too, just smaller (library rows move, so yours must as well)
+        small = demo_mini(exercise["demo"], size)
+        if small:
+            cache[key] = "data:image/webp;base64," + small
+            return cache[key]
     imgs = [Image.open(io.BytesIO(base64.b64decode(p))).convert("RGB") for p in pics]
     imgs = [_square(im, size) for im in imgs] if size else [im.resize(imgs[0].size) for im in imgs]
     buf = io.BytesIO()
@@ -198,6 +270,40 @@ def _custom_media(exercise, size=None, labels=False):
         imgs[0].save(buf, "WEBP", quality=80)
     cache[key] = "data:image/webp;base64," + base64.b64encode(buf.getvalue()).decode()
     return cache[key]
+
+
+MINI_DEMO_PX = 160      # a list row shows a picture about 56 px wide; 160 stays sharp on a phone
+MINI_DEMO_FRAMES = 12
+MINI_DEMO_MAX = 120_000  # bytes of base64 text per row: a list of 25 stays under about 3 MB
+
+
+def demo_mini(demo, size=320):
+    """A small square animated copy of a stored demo (base64 WebP) for list rows, or None if it can't be made.
+    The full demo can be 900 KB; a list shows many at once, so this keeps at most 12 frames at 160 px (or `size` if smaller)."""
+    import base64
+    import io
+
+    try:
+        img = Image.open(io.BytesIO(base64.b64decode(demo)))
+        n = getattr(img, "n_frames", 1)
+        px = min(size, MINI_DEMO_PX)
+        step = -(-n // MINI_DEMO_FRAMES)
+        frames, ms = [], []
+        for i in range(0, n, step):
+            img.seek(i)
+            frames.append(_square(img.convert("RGB"), px))
+            ms.append(max(40, int(img.info.get("duration", 100))) * step)
+        if not frames:
+            return None
+        buf = io.BytesIO()
+        if len(frames) > 1:
+            frames[0].save(buf, "WEBP", save_all=True, append_images=frames[1:], duration=ms, loop=0, quality=55)
+        else:
+            frames[0].save(buf, "WEBP", quality=70)
+        out = base64.b64encode(buf.getvalue()).decode()
+        return out if len(out) <= MINI_DEMO_MAX else None   # too heavy for a list: fall back to the still
+    except (OSError, ValueError, EOFError):
+        return None
 
 
 def update_database():
@@ -277,7 +383,7 @@ def _loop(a, b, labels=True):
 
 
 def exercise_gif(exercise, labels=True):
-    if exercise and exercise.get("custom"):
+    if _own_media(exercise):
         return _custom_media(exercise, labels=labels)
     return _exercise_gif(exercise, labels)
 
@@ -334,7 +440,7 @@ def mini_url(exercise, animated=True, size=320):
     st.image resizing makes small pictures soft). Animated = the smooth two-pose loop."""
     if not exercise:
         return None
-    if exercise.get("custom"):
+    if _own_media(exercise):
         return _custom_media(exercise, size=size)
     path = config.EXERCISES_DIR / exercise["id"] / f"{'anim' if animated else 'still'}{size}-{ANIM_VERSION}.webp"
     if not path.exists():
@@ -357,7 +463,7 @@ def mini_url(exercise, animated=True, size=320):
 
 def thumb_url(exercise):
     """Browser URL of the first photo, or None (fetches it the first time)."""
-    if exercise and exercise.get("custom"):
+    if _own_media(exercise):
         return _custom_media(exercise, size=320)
     path = exercise_thumb(exercise)
     return static_url(path) if path else None

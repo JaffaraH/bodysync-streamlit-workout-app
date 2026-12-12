@@ -15,6 +15,7 @@ from datetime import date
 import streamlit as st
 
 import cardio
+import curated_prefs
 import session_data
 import skills_logic as sk
 import training
@@ -299,7 +300,7 @@ def _full_keys(username, n):
     import today
 
     last = session_data.settings(username).get("last_source")
-    cur = next((f"cur:{w['id']}" for w in today.curated() if w["title"] == last and w["focus"] == "full"), STARTER)
+    cur = next((f"cur:{w['id']}" for w in today.curated() if curated_prefs.is_named(w, last) and w["focus"] == "full"), STARTER)
     return [cur] * n
 
 

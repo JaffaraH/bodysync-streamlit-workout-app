@@ -190,6 +190,21 @@ def save_folder_state(username, state):
     _store()["folders"] = state
 
 
+# --- the person's own version of library exercises (see exercise_overrides.py): their own preferences key, no schema change ----
+def exercise_overrides(username):
+    def load():
+        try:
+            return json.loads(db.get_pref(username, "exercise_overrides", "{}"))
+        except ValueError:
+            return {}
+    return _get("exercise_overrides", load)
+
+
+def save_exercise_overrides(username, data):
+    db.set_pref(username, "exercise_overrides", json.dumps(data))
+    _store()["exercise_overrides"] = data
+
+
 # --- skills people create themselves (steps, drills, own pictures), as JSON in preferences ------
 def custom_skills(username):
     def load():

@@ -8,13 +8,14 @@ from datetime import date, datetime, timedelta
 
 import streamlit as st
 
+import curated_prefs
 import onboarding
 import plan as week_plan
 import session_data
 import skills_logic as sk
 import training
 import ui
-from exercise_data import find_exercise, mini_url, prepare_minis, anim_url, thumb_url
+from exercise_data import find_exercise, mini_url, prepare_minis, anim_url, shown_name, thumb_url
 
 def _thumb(name):
     ex = find_exercise(name) if name else None
@@ -329,7 +330,7 @@ def rest_block(pages):
     exs = [e for e in (find_exercise(n) for n in names) if e]
     minis = prepare_minis(exs) if exs else {}
     ui.hero("Rest day", "Move gently", "Easy stretches count as rest. About 5 minutes.", anim_url(exs[0], labels=False) if exs else None)
-    ui.tracklist([(minis.get(n), n, "Hold 30 seconds") for n in names])
+    ui.tracklist([(minis.get(n), shown_name(n), "Hold 30 seconds") for n in names])
     st.write("")
     if st.button("Start 5-minute stretch", type="primary", icon=":material/self_improvement:", key="home_rest_go",
                  width="stretch"):
@@ -355,11 +356,11 @@ def starter(username, pages, trained_today=False):
     import today
 
     last = session_data.settings(username).get("last_source")
-    w = (next((x for x in today.curated() if x["title"] == last), None)
+    w = (next((x for x in today.curated() if curated_prefs.is_named(x, last)), None)
          or next((x for x in today.curated() if x["id"] == STARTER), None))
     if not w:
         return
-    done_before = w["title"] == last
+    done_before = curated_prefs.is_named(w, last)
     exercises = [find_exercise(e[0]) for e in w["exercises"]]
     exercises = [e for e in exercises if e]
     minis = prepare_minis(exercises) if exercises else {}
@@ -373,7 +374,7 @@ def starter(username, pages, trained_today=False):
             today._start_template(username, w)
             ui.to_workout(pages)
         _alt_row(username, pages, light_start)
-    ui.tracklist([(minis.get(e[0]), e[0], f"{e[1]} sets · {e[2]} s hold" if e[4:] == ["hold"] else f"{e[1]} sets · {e[2]}-{e[3]} reps")
+    ui.tracklist([(minis.get(e[0]), shown_name(e[0]), f"{e[1]} sets · {e[2]} s hold" if e[4:] == ["hold"] else f"{e[1]} sets · {e[2]}-{e[3]} reps")
                   for e in w["exercises"]])
     st.write("")
     if done_before:
@@ -419,7 +420,7 @@ def next_up(username, pages, sets, lifts, trained_today):
     if not trained_today:
         _alt_row(username, pages, lambda light: _go_day(username, pages, day, names, light))
     ui.tracklist([
-        (minis.get(n), n, f"{by_name[n]['sets']} sets · {by_name[n]['rep_low']}-{by_name[n]['rep_high']} reps")
+        (minis.get(n), shown_name(n), f"{by_name[n]['sets']} sets · {by_name[n]['rep_low']}-{by_name[n]['rep_high']} reps")
         for n in names
     ])
     st.write("")
@@ -495,7 +496,7 @@ def records_block(pages, sets, unit):
             continue
         seen.add(s["exercise"])
         ago = (date.today() - datetime.fromisoformat(s["performed_at"]).date()).days
-        rows.append((_thumb(s["exercise"]), s["exercise"],
+        rows.append((_thumb(s["exercise"]), shown_name(s["exercise"]),
                      f"{training.amount(s['weight'], s['reps'], unit, training.kind_of(s['exercise'], s.get('day_type')))}  ·  {_ago(ago)}"))
         if len(rows) == 3:
             break

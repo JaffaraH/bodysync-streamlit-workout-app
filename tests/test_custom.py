@@ -44,7 +44,15 @@ g = exercise_data.make_custom("GIF Row", "lats", "machine", False, "", [_gif()])
 assert g.get("demo") and len(g["photos"]) == 1, "one GIF: a demo plus one still picture"
 exercise_data.st.session_state.clear()
 assert exercise_data._custom_media(g).startswith("data:image/webp;base64,"), "big view plays the GIF"
-assert exercise_data._custom_media(g, size=96).startswith("data:image/webp;base64,"), "small view uses the still"
+assert exercise_data._custom_media(g, size=96).startswith("data:image/webp;base64,"), "small view is a picture"
+# list rows (size set) MOVE too: the small copy is animated, small, and square (same fairness as library rows)
+import base64  # noqa: E402
+small = exercise_data.demo_mini(g["demo"], 320)
+assert small and len(small) < exercise_data.MINI_DEMO_MAX
+im = Image.open(io.BytesIO(base64.b64decode(small)))
+assert getattr(im, "n_frames", 1) > 1 and im.size[0] == im.size[1] <= exercise_data.MINI_DEMO_PX, "list copy is animated and square"
+assert exercise_data._custom_media(g, size=320) != "data:image/webp;base64," + g["demo"], "list rows don't carry the full demo"
+assert exercise_data.demo_mini("not base64 at all!!", 320) is None and exercise_data.demo_mini("", 320) is None
 
 # a still GIF (one frame) is just a photo; editing without new pictures keeps the demo; new photos replace it
 still = exercise_data.make_custom("Still", None, None, False, "", [_gif(frames=1)])

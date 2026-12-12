@@ -5,7 +5,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from exercise_data import exercise_gif, find_exercise
+from exercise_data import exercise_gif, find_exercise, shown_name
 
 CUES_PATH = Path(__file__).resolve().parent / "form_cues.json"
 FEELS = ["Easy", "Just right", "Hard", "Pain"]
@@ -50,7 +50,7 @@ def _tips_dialog(name):
     """Form tips for one exercise: demo, cues, what to watch for, where you should feel it."""
     ex = find_exercise(name)
     tip = cues().get(name)
-    st.markdown(f"**{name}**")
+    st.markdown(f"**{shown_name(name)}**")
     demo, text = st.columns([1, 1.6])
     with demo:
         path = exercise_gif(ex) if ex else None
@@ -60,7 +60,10 @@ def _tips_dialog(name):
             st.caption(motion_note(name) or
                        "Start at 1, move to 2, then come back to 1. That's one rep. For a hold or stretch, stay at 2.")
     with text:
-        if tip:
+        if ex and ex.get("edited") and "steps" in ex["edited"] and ex.get("instructions"):   # the person's own steps come first
+            for i, step in enumerate(ex["instructions"][:8], 1):
+                st.markdown(f"{i}. {step}")
+        elif tip:
             for c in tip["cues"]:
                 st.markdown(f"- {c}")
             st.caption(f"**Watch for:** {tip['watch']}")

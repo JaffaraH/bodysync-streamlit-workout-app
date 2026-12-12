@@ -16,6 +16,7 @@ import streamlit as st
 
 import cardio
 import celebration
+import curated_prefs
 import formtips
 import plan as week_plan
 import research
@@ -25,15 +26,36 @@ import targets
 import training
 import ui
 import warmups
-from exercise_data import exercise_gif, find_exercise, load_exercises, mini_url, prepare_minis, anim_url, thumb_url
+from exercise_data import exercise_gif, find_exercise, load_exercises, mini_url, prepare_minis, anim_url, shown_name, thumb_url
 
 LINEUP_SIZE = 4
 
 
 @lru_cache(maxsize=1)
-def curated():
-    """Curated workouts (curated_workouts.json): each built from published guidance, cited via research ids."""
+def _curated_base():
+    """The suggested workouts exactly as shipped (read once; never changed)."""
     return json.loads((Path(__file__).parent / "curated_workouts.json").read_text())["workouts"]
+
+
+def curated():
+    """Curated workouts (curated_workouts.json): each built from published guidance, cited via research ids. Titles are the
+    person's own where they renamed one (`orig_title` keeps the original); the id never changes (curated_prefs.py)."""
+    try:
+        return curated_prefs.apply(_curated_base(), st.session_state.get("_cur_prefs"))
+    except Exception:  # outside a Streamlit run (tests)
+        return _curated_base()
+
+
+def set_curated_prefs(raw):
+    """Load this person's renamed / hidden suggestions into the session (homepage.py, once per run)."""
+    st.session_state["_cur_prefs"] = curated_prefs.clean(raw)
+
+
+def _save_curated_prefs(username, prefs):
+    session_data.save_settings(username, curated_prefs=prefs)
+    st.session_state["_cur_prefs"] = prefs
+
+
 DAYS = [("upper", "Chest, back, shoulders, arms", "Upper body"), ("lower", "Legs and glutes", "Lower body"),
         ("full", "A bit of everything", "Full body"),
         ("custom", "Your playlists, saved exercises, or anything in the library", "Custom")]
@@ -987,7 +1009,9 @@ def _curated_list():
     if st.session_state.get("wk_search_open"):
         q = st.text_input("Search", placeholder="Workout or exercise, e.g. plank, legs, stretch",
                           key="wk_search", label_visibility="collapsed").strip().lower()
-    all_w = [(w, workout_minutes(w)) for w in curated()]
+    ui.undo_bar()   # "Hidden ... Undo" after hiding a suggestion
+    prefs = st.session_state.get("_cur_prefs")
+    all_w = [(w, workout_minutes(w)) for w in curated_prefs.visible(curated(), prefs)]
     if q:
         hits = [(w, m) for w, m in all_w if q in w["title"].lower() or q in w["focus"] or q in w["blurb"].lower()
                 or any(q in e[0].lower() for e in w["exercises"])
@@ -1002,6 +1026,14 @@ def _curated_list():
         if len(items) >= MIN_ROW:  # a row of one or two looks unfinished; those workouts sit in other rows
             _tile_row(f"r{i}", title, items)
     st.caption("Built on published training guidance. Open one to see why it works, and change anything.")
+    n_hidden = len(curated_prefs.clean(prefs)["hidden"])
+    if n_hidden:
+        st.button(f"Show the {n_hidden} workout{'s' if n_hidden != 1 else ''} I hid", icon=":material/visibility:", type="tertiary",
+                  key="cur_unhide", on_click=_unhide_all, args=(st.session_state.get("username"),))
+
+
+def _unhide_all(username):
+    _save_curated_prefs(username, curated_prefs.show_all(st.session_state.get("_cur_prefs")))
 
 
 def _start_template(username, w):
@@ -1032,6 +1064,24 @@ def _save_dialog(username, w):
                  disabled=not name.strip() or taken):
         _save_template(username, w, name)
         st.rerun()
+
+
+def _rename_curated_dialog(username, w):
+    """Your own name for a suggested workout. Empty = the original name. Plans and history keep working (the id is the key)."""
+    def save(text):
+        _save_curated_prefs(username, curated_prefs.rename(st.session_state.get("_cur_prefs"), w["id"], text)[0])
+        return ""
+    ui.name_dialog("Rename this workout", "Name (leave empty for the original)", f"cur_ren_{w['id']}", save,
+                   value=w["title"], max_chars=curated_prefs.TITLE_MAX)
+
+
+def _hide_curated(username, w, pages):
+    """Take a suggestion out of the Explore lists, with Undo. Anything planned with it keeps working."""
+    old = curated_prefs.clean(st.session_state.get("_cur_prefs"))
+    _save_curated_prefs(username, curated_prefs.hide(old, w["id"]))
+    ui.offer_undo(f"{w['title']} hidden.", lambda: _save_curated_prefs(username, old))
+    _go("day")
+    st.rerun()
 
 
 def _tpl_back(pages):
@@ -1080,6 +1130,13 @@ def template_view(username, pages):
             st.switch_page(pages["lifts"])
         if b.button("Save as playlist", icon=":material/bookmark_add:", key="tpl_save", width="stretch"):
             _save_dialog(username, w)
+    with ui.pair("tpl-mine") as (left, right):
+        if left.button("Rename", icon=":material/drive_file_rename_outline:", key="tpl_rename", width="stretch",
+                       help="Give it a name you like. It is only changed for you."):
+            _rename_curated_dialog(username, w)
+        if right.button("Hide it", icon=":material/visibility_off:", key="tpl_hide", width="stretch",
+                        help="Take it out of the lists. You can show it again at the bottom of Workouts."):
+            _hide_curated(username, w, pages)
     just = st.session_state.pop("t_just_saved", None)
     if just:
         ui.saved(f"Saved as {just}", "It's in Library > Playlists, ready to start or put on any day.",
@@ -1383,7 +1440,7 @@ def _done_set(uid, i):
         best = _best_hold(item)
         earlier = max([int(r["r"]) for n, r in enumerate(item["rows"]) if r["d"] and n != i] or [0])
         if best and row["r"] > max(best, earlier):
-            st.toast(f"New best on {item['exercise']}: :violet[**{amount(0, row['r'], unit, 'hold')}**]",
+            st.toast(f"New best on {shown_name(item['exercise'])}: :violet[**{amount(0, row['r'], unit, 'hold')}**]",
                      icon=":material/emoji_events:")
     else:
         tracker = training.PRTracker(item["prev"], item["lift"].get("pr_weight"), item["lift"].get("pr_reps"))
@@ -1394,7 +1451,7 @@ def _done_set(uid, i):
         if kind:
             w = training.from_unit(row["w"], unit)
             what = "heaviest ever" if kind == "weight" else "most reps ever" if not w else "most reps at this weight"
-            st.toast(f"New PR on {item['exercise']}: :violet[**{amount(w, row['r'], unit)}**] ({what})",
+            st.toast(f"New PR on {shown_name(item['exercise'])}: :violet[**{amount(w, row['r'], unit)}**] ({what})",
                      icon=":material/emoji_events:")
     for r in item["rows"]:
         if not r["d"]:
@@ -1912,7 +1969,7 @@ def _options_dialog(sess, uid):
     item = _item(sess, uid)
     name = item["exercise"]
     hold = _is_hold(item)
-    st.markdown(f"**{ui.md_escape(name)}**")
+    st.markdown(f"**{ui.md_escape(shown_name(name))}**")
     done_n = sum(1 for r in item["rows"] if r["d"])
     a, b = st.columns(2)
     n_sets = a.number_input("Sets", max(1, done_n), 10, len(item["rows"]), key=f"opt_sets_{uid}")
@@ -1999,7 +2056,7 @@ def _set_panel(sess, item):
     aim = (f"{hold_secs} second hold{side}" if hold
            else f"{sug['reps']}+ reps" + ("" if bw or not row["w"] else f" at {training.fmt_weight(training.from_unit(row['w'], unit), unit)}"))
     target = targets.move(_media_name(item)) or targets.move(name)
-    st.html(f'<div class="bs-now"><div class="nm">{html.escape(name)}</div>'
+    st.html(f'<div class="bs-now"><div class="nm">{html.escape(shown_name(name))}</div>'
             f'<div class="st">Set {i + 1} of {len(item["rows"])}  ·  {html.escape(aim)}</div>'
             + (f'<div class="wk">Works: {html.escape(target["area"])}</div>' if target else "") + '</div>')
 
@@ -2058,7 +2115,7 @@ def _plan_list(sess, cur):
             if minis.get(_media_name(it)):
                 with pic:
                     ui.thumb(minis[_media_name(it)], "sm")
-            text.markdown(f"**{it['exercise']}**")
+            text.markdown(f"**{shown_name(it['exercise'])}**")
             text.caption(f"{state}  ·  {len(it['rows'])} × {int(it['rows'][0]['r'])}" + (" s" if _is_hold(it) else "")
                          + ("" if is_bodyweight(it["exercise"]) or _no_weight(it) or not it['rows'][0]['w'] else f" @ {training.fmt_weight(training.from_unit(it['rows'][0]['w'], unit), unit)}"))
             if n_done < n and not (cur and it["uid"] == cur["uid"]):
@@ -2090,7 +2147,7 @@ def _up_next(sess, cur):
     img = mini_url(ex) if ex else None
     what = (f"{int(row['r'])} s hold" if _is_hold(cur) else f"{int(row['r'])} reps" if is_bodyweight(cur["exercise"]) or _no_weight(cur) else f"{training.fmt_weight(training.from_unit(row['w'], unit), unit)} × {int(row["r"])}")
     st.html('<div class="bs-next">' + (f'<img src="{img}" alt="">' if img else "")
-            + f'<div><div class="k">Up next</div><div class="t">{html.escape(cur["exercise"])}</div>'
+            + f'<div><div class="k">Up next</div><div class="t">{html.escape(shown_name(cur["exercise"]))}</div>'
             f'<div class="d">Set {i + 1} of {len(cur["rows"])}  ·  {what}</div></div></div>')
 
 
@@ -2147,7 +2204,7 @@ def _plan_editor(username, sess):
                           disabled=i == len(items) - 1, on_click=_move, args=(sess, i, 1))
             with pic:
                 ui.thumb(minis[_media_name(it)], "sm") if minis.get(_media_name(it)) else ui.icon_thumb("fitness_center")
-            nm.html(f'<div class="bs-pname">{html.escape(it["exercise"])}' + (f"<small>{html.escape(state)}</small>" if state else "") + "</div>")
+            nm.html(f'<div class="bs-pname">{html.escape(shown_name(it["exercise"]))}' + (f"<small>{html.escape(state)}</small>" if state else "") + "</div>")
             if sw.button("", icon=":material/swap_horiz:", key=f"pe:{uid}:sw", help="Swap for a similar exercise"):
                 import exercise_picker
                 exercise_picker.swap_dialog(it["exercise"], hold, [x_["exercise"] for x_ in items],
@@ -2189,15 +2246,15 @@ def _add_dialog(username, sess):
     """The same picker as New playlist. What's already in today's plan shows ticked."""
     import exercise_picker
 
-    found, _ = exercise_picker.search(username, load_exercises(), "pa")
+    found, q = exercise_picker.search(username, load_exercises(), "pa")
     have = {x["exercise"]: x for x in sess["items"]}
     shown = found[:25 * st.session_state.get("pa_page", 1)]
     minis = prepare_minis(shown)
-    st.caption(f"{len(found)} exercises, A to Z. {len(have)} already in today's plan.")
+    st.caption(f"{len(found)} exercises, {'best match first' if q else 'A to Z'}. {len(have)} already in today's plan.")
     for e in shown:
         on = e["name"] in have
         locked = on and any(r["d"] for r in have[e["name"]]["rows"])
-        opened, _ = ui.tap_row(f"pa-{ui.row_key(e)}", minis.get(e["name"]), e["name"], exercise_picker.describe(e),
+        opened, _ = ui.tap_row(f"pa-{ui.row_key(e)}", minis.get(e["name"]), shown_name(e), exercise_picker.describe(e),
                                end="check_circle" if on else "add_circle", end_on=on)
         if opened and not locked:
             if on:
@@ -2342,7 +2399,7 @@ def session_view(username, pages=None):
     main_lift = feel_item and not (feel_item["lift"].get("phase") or feel_item["lift"].get("skill_part"))
     if main_lift and not _is_hold(feel_item) and any(r["d"] for r in feel_item["rows"]) and (resting or not cur or cur["uid"] == feel_item["uid"]):
         fk = f"{sess['id']}:{feel_item['uid']}:feel"
-        st.segmented_control(f"How did {feel_item['exercise']} feel?", formtips.FEELS, key=fk, help=formtips.FEEL_HELP,
+        st.segmented_control(f"How did {shown_name(feel_item['exercise'])} feel?", formtips.FEELS, key=fk, help=formtips.FEEL_HELP,
                              default=FEEL_LABEL.get(feel_item.get("feel")), on_change=_set_feel, args=(feel_item["uid"], fk))
 
     st.write("")
@@ -2481,12 +2538,12 @@ def celebrate(username, summary, pages):
     cards = []
     for p in summary["prs"]:
         if p["kind"] == "hold":
-            cards.append({"title": p["exercise"], "big": amount(0, p["reps"], unit, "hold"),
+            cards.append({"title": shown_name(p["exercise"]), "big": amount(0, p["reps"], unit, "hold"),
                           "badge": f"+{p['reps'] - p['before']} s", "note": f"Longest hold · was {p['before']} s"})
             continue
         up = p["kind"] == "weight" and p["before"]
         cards.append({
-            "title": p["exercise"],
+            "title": shown_name(p["exercise"]),
             "big": amount(p["weight"], p["reps"], unit),
             "badge": f"+{training.fmt_weight(p['weight'] - p['before'], unit)}" if up else None,
             "note": ("Heaviest ever" if p["kind"] == "weight" else "Most reps ever" if not p["weight"] else "Most reps at this weight")

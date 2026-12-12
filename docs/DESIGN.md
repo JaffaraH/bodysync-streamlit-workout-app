@@ -169,3 +169,5 @@ What the research says (sources are editorial and UX-site write-ups: direction, 
 | Pinned main action at the bottom | `ui.continue_bar` / `st.container(key="bs-donebar")` |
 | Keep a form's values when you leave and come back | `ui.keep` / `ui.remember` |
 | Folders and which playlist is in which | `folders.py` |
+| Customize / Reset on an exercise card | `exercise_picker.customize_button_row` (one full-width button, or a `ui.pair`) |
+| Show an exercise's name | `exercise_data.shown_name(name_or_record)` (the person's own name if they gave one) |

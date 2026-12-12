@@ -1,8 +1,10 @@
 """One way to find exercises, used everywhere you pick them (Exercise library, New playlist):
-a search box, then Filters (Muscle, Equipment, Type, Level, Saved only). Results come back A to Z."""
+a search box, then Filters (Muscle, Equipment, Type, Level, Saved only). With nothing typed the list is A to Z; a search
+puts the best match first (exercise_search). If Filters hide matches, it says how many and offers one tap to show them."""
 import streamlit as st
 
 import body_map
+import exercise_search
 import session_data
 import tagger
 
@@ -35,8 +37,8 @@ def search(username, exercises, key, preset_muscles=None, only_with_demo=True):
         st.session_state[f"{key}_mus"] = list(preset_muscles)
     if only_with_demo:  # every exercise you can pick has a demo (your own exercises always count)
         exercises = [e for e in exercises if e.get("images")]
-    from exercise_data import custom_list
-    exercises = custom_list() + [e for e in exercises if not e.get("custom")]
+    from exercise_data import custom_list, shown_name, with_overrides
+    exercises = custom_list() + with_overrides([e for e in exercises if not e.get("custom")])   # library, as this person sees it
     profile = session_data.profile(username) or {}
     active = sum(bool(st.session_state.get(f"{key}_{k}")) for k in ("mus", "reg", "eq", "tg", "cat", "lvl", "saved"))
     top = st.columns([3, 1.3], vertical_alignment="center")
@@ -64,23 +66,32 @@ def search(username, exercises, key, preset_muscles=None, only_with_demo=True):
     mus, eq = set(st.session_state.get(f"{key}_mus") or []), set(st.session_state.get(f"{key}_eq") or [])
     cat, lvl = set(st.session_state.get(f"{key}_cat") or []), set(st.session_state.get(f"{key}_lvl") or [])
     saved = set(session_data.saved_workouts(username)) if st.session_state.get(f"{key}_saved") else None
-    words = (q or "").strip().lower().split()
     reg, tg = st.session_state.get(f"{key}_reg") or [], st.session_state.get(f"{key}_tg") or []
-    found = [e for e in exercises
-             if tagger.match(e, words, reg, tg)
-             and (not mus or mus & set(e.get("primaryMuscles") or []))
+    by_text = exercise_search.rank(exercises, q)   # every exercise the typed words fit, best match first
+    found = [e for e in by_text if tagger.fits(e, reg, tg)
+             if (not mus or mus & set(e.get("primaryMuscles") or []))
              and (not eq or _equip(e) in eq)
              and (not cat or e.get("category") in cat)
              and (not lvl or e.get("level") in lvl)
              and (saved is None or e["name"] in saved)]
-    found = sorted(found, key=lambda e: e["name"].lower())
+    if not (q or "").strip():
+        found = sorted(found, key=lambda e: shown_name(e).lower())   # nothing typed: A to Z (by the name you see)
+    hidden = len(by_text) - len(found) if (q or "").strip() and active else 0   # fit the words, hidden by Filters
     if is_open:
         with panel, st.container(key=f"keep-{key}-fdone"):
             a, b = st.columns(2)
             a.button("Clear", key=f"{key}_clear", width="stretch", on_click=_clear, args=(key,), disabled=not active)
             b.button(f"Show {len(found)}", type="primary", key=f"{key}_fdone", help="Close filters and see the list",
                      width="stretch", on_click=_toggle, args=(key,))
+    if hidden and not is_open:
+        _outside_filters(key, hidden)
     return found, (q or "").strip()
+
+
+def _outside_filters(key, n):
+    st.caption(f"{n} more match{'es' if n != 1 else ''} outside your filters.")
+    st.button(f"Show {n} outside my filters", key=f"{key}_outside", icon=":material/filter_alt_off:", type="tertiary",
+              on_click=_clear, args=(key,))
 
 
 def _toggle(key):
@@ -95,7 +106,8 @@ def _clear(key):
 def describe(e):
     """'Chest · Dumbbell': the main muscle and the equipment, for a list row ('Yours' first for your own; your tags last)."""
     muscle = (e.get("primaryMuscles") or [""])[0]
-    return "  ·  ".join(x for x in ("Yours" if e.get("custom") else "", _label(muscle) if muscle else "",
+    return "  ·  ".join(x for x in ("Yours" if e.get("custom") else "Edited" if e.get("edited") else "",
+                                    _label(muscle) if muscle else "",
                                     _label(_equip(e)), ", ".join((e.get("tags") or [])[:3])) if x)
 
 
@@ -167,7 +179,7 @@ def _save_custom(username, key):
         st.session_state[f"{key}_nerr"] = "Give your exercise a name."
         return
     if find_exercise(name) and not find_exercise(name).get("custom"):
-        st.session_state[f"{key}_nerr"] = f"{name} is already in the library. Search for it instead."
+        st.session_state[f"{key}_nerr"] = f"{name} is already in the library. Search for it, then tap Customize on it to change its name or picture."
         return
     new = list(st.session_state.get(f"{key}_nphotos") or [])
     old_photos = (find_exercise(editing) or {}).get("photos") or [] if editing else []
@@ -198,21 +210,122 @@ def _save_custom(username, key):
 
 
 
+# --- your own version of a LIBRARY exercise: Customize and Reset to original ---------------------------------
+# Library exercises are never edited. A person's changes sit next to them (exercise_overrides.py) and Reset deletes them, so
+# the original is always one tap away. History and playlists keep using the library name, so renaming loses nothing.
+def customize_button_row(username, ex, prefix):
+    """TEMPLATE for the Customize / Reset buttons on an exercise card: one full-width Customize, or a Customize + Reset to
+    original pair once something is changed. Does nothing for your own exercises (they have Edit under Yours)."""
+    import ui
+
+    if ex.get("custom") or not ex.get("id"):
+        return
+    rk = ui.row_key(ex)
+    if ex.get("edited"):
+        with ui.pair(f"{prefix}-ov-{rk}") as (left, right):
+            if left.button("Customize", icon=":material/tune:", key=f"{prefix}_cust_{rk}", width="stretch"):
+                customize_dialog(username, ex)
+            right.button("Reset to original", icon=":material/restart_alt:", key=f"{prefix}_reset_{rk}", width="stretch",
+                         on_click=reset_override, args=(username, ex))
+    elif st.button("Customize", icon=":material/tune:", key=f"{prefix}_cust_{rk}", width="stretch", type="tertiary",
+                   help="Change its name, picture, steps or tags. You can always go back to the original."):
+        customize_dialog(username, ex)
+
+
+def _store_overrides(username, data):
+    import exercise_data
+
+    session_data.save_exercise_overrides(username, data)
+    exercise_data.set_overrides(data)
+
+
+def reset_override(username, ex):
+    """Bring back the library version of one exercise, with Undo (ui.offer_undo draws the bar on the next run)."""
+    import exercise_data
+    import ui
+
+    old = dict(session_data.exercise_overrides(username))
+    if ex.get("id") not in old:
+        return
+    _store_overrides(username, {k: v for k, v in old.items() if k != ex["id"]})
+    shown = exercise_data.shown_name(ex)
+    ui.offer_undo(f"{shown} is back to the library version.", lambda: _store_overrides(username, old))
+
+
+@st.dialog("Customize this exercise")
+def customize_dialog(username, ex):
+    """Your name, steps, tags and picture for a library exercise. Empty or unchanged parts stay as the library has them."""
+    import exercise_data
+    import exercise_overrides as xo
+    import ui
+
+    lib = exercise_data.original(ex["name"]) or ex
+    mine = session_data.exercise_overrides(username).get(ex["id"]) or {}
+    k = f"ov_{ui.row_key(ex)}"
+    if not st.session_state.get(f"{k}_open"):   # first draw after a click: forget text typed into an earlier, cancelled box
+        for old in [x for x in st.session_state if x.startswith("ov_")]:
+            st.session_state.pop(old, None)
+        st.session_state[f"{k}_open"] = True
+    st.caption(f"Library name: {lib['name']}. Your changes are only shown to you, and your history and playlists keep working.")
+    with st.form(f"{k}_form", border=False):
+        title = st.text_input("Name", value=mine.get("title") or "", max_chars=xo.TITLE_MAX, key=f"{k}_title",
+                              placeholder=lib["name"], help="Leave empty to keep the library name.")
+        steps = st.text_area("How to do it (one step per line)", height=130, key=f"{k}_steps",
+                             value="\n".join(mine.get("instructions") or lib.get("instructions") or []))
+        tags = st.multiselect("Your tags", sorted(set(exercise_data.all_tags()) | set(mine.get("tags") or []), key=str.lower),
+                              default=mine.get("tags") or [], key=f"{k}_tags", accept_new_options=True, max_selections=8,
+                              placeholder="e.g. warm-up, home, favourite")
+        st.markdown("**Picture**")
+        st.caption("Upload two photos (start, then finish) or one GIF. Leave empty to keep "
+                   + ("your picture." if mine.get("photos") else "the library picture."))
+        pics = st.file_uploader("Picture", type=["jpg", "jpeg", "png", "webp", "gif"], accept_multiple_files=True,
+                                key=f"{k}_pics", label_visibility="collapsed")
+        with ui.pair(f"{k}-save") as (left, right):
+            cancel = left.form_submit_button("Cancel", width="stretch")
+            saved = right.form_submit_button("Save", type="primary", width="stretch")
+    if cancel:
+        st.session_state.pop(f"{k}_open", None)
+        st.rerun()
+    if not saved:
+        return
+    new = list(pics or [])
+    if len(new) > 1 and any(getattr(f, "name", "").lower().endswith(".gif") for f in new):
+        new = [next(f for f in new if getattr(f, "name", "").lower().endswith(".gif"))]   # a GIF stands alone
+    try:
+        photos, demo = exercise_data.process_pictures(new or list(mine.get("photos") or []), keep_demo=None if new else mine.get("demo"))
+    except OSError:
+        st.error("One of the pictures couldn't be read. Try a JPG, PNG or GIF.")
+        return
+    except ValueError as e:   # a GIF that is too big
+        st.error(str(e))
+        return
+    one = xo.make(title, steps, tags, photos, demo, original=lib)
+    allv = dict(session_data.exercise_overrides(username))
+    if one:
+        allv[ex["id"]] = one
+    else:
+        allv.pop(ex["id"], None)   # nothing differs from the library: no override at all
+    _store_overrides(username, allv)
+    st.session_state.pop(f"{k}_open", None)
+    st.toast(f"Saved. {xo.summary(one)} changed." if one else "Nothing was different from the library.", icon=":material/check_circle:")
+    st.rerun()
+
+
 # --- swap for a similar exercise (every editor uses this one) ----------------------------------------------
 @st.dialog("Swap for a similar exercise")
 def swap_dialog(name, hold, avoid, on_pick):
     """Three exercises for the same main muscles (training.alternatives). Picking one calls on_pick(new_name)."""
     import training
     import ui
-    from exercise_data import find_exercise, load_exercises, prepare_minis
+    from exercise_data import find_exercise, load_exercises, prepare_minis, shown_name
 
     alts = training.alternatives(name, load_exercises(), 3, avoid=set(avoid), hold=hold)
-    st.markdown(f"Instead of **{ui.md_escape(name)}**:")
+    st.markdown(f"Instead of **{ui.md_escape(shown_name(name))}**:")
     if not alts:
         st.caption("No close match in the library for this one. You can remove it and add any exercise instead.")
     minis = prepare_minis([e for e in (find_exercise(a) for a in alts) if e])
     for n, alt in enumerate(alts):
-        opened, acted = ui.tap_row(f"swap{n}", minis.get(alt), alt, describe(find_exercise(alt) or {}), action="Swap")
+        opened, acted = ui.tap_row(f"swap{n}", minis.get(alt), shown_name(alt), describe(find_exercise(alt) or {}), action="Swap")
         if opened or acted:
             on_pick(alt)
             st.rerun()
