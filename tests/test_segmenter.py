@@ -24,6 +24,37 @@ assert sg.save_temp(b"not a video at all") == ""
 assert sg.detect(np.zeros((10, sg.H, sg.W, 3), np.uint8)) == []                   # too short to cut
 assert sg.detect(np.full((200, sg.H, sg.W, 3), 90, np.uint8)) == []              # a still picture: nothing to find
 
+# --- title cards / talking / intro montages are suggested as "not a move" (pure, on made-up pictures) ---
+rng = np.random.default_rng(1)
+room = np.full((12 * 60, sg.H, sg.W, 3), 90, np.uint8)                         # 60 s in the usual room ...
+room += rng.integers(0, 6, room.shape, dtype=np.uint8)                         # (a little noise)
+room[:12 * 5] = 230                                                            # ... but the first 5 s are a bright title card
+off = sg.off_scene(room)
+assert off[:60].all() and not off[70:].any()                                    # the card is off-scene, the room is not
+c = sg.with_scene_edges([], off)
+assert len(c) == 1 and abs(c[0] - 5.0) < 0.2                                    # cut exactly where the card ends
+segs = sg.segments(c, 60)
+why = sg.flag_parts(segs, off, long=True, at_start=True)
+assert why[0] == sg.SKIP_SCENE and why[1] == ""
+assert sg.merge_skipped(c, 60, why)[1] == {(0.0, round(c[0], 2)): sg.SKIP_SCENE}
+assert not sg.off_scene(np.full((200, sg.H, sg.W, 3), 90, np.uint8)).any()     # one steady scene: nothing flagged
+half = np.concatenate([np.full((120, sg.H, sg.W, 3), 40, np.uint8), np.full((120, sg.H, sg.W, 3), 200, np.uint8)])
+assert not sg.off_scene(half).any()                                            # two equal scenes: no "usual", so no flags
+assert not sg.off_scene(np.zeros((0, sg.H, sg.W, 3), np.uint8)).size           # empty: no crash
+# several flagged parts in a row become ONE card; a good part keeps its cuts
+cuts2, skip2 = sg.merge_skipped([5, 9, 14, 40], 60, [sg.SKIP_SHORT, sg.SKIP_SCENE, sg.SKIP_SHORT, "", ""])
+assert cuts2 == [14, 40] and list(skip2.values()) == [sg.SKIP_SCENE] and list(skip2)[0] == (0.0, 14.0), (cuts2, skip2)
+# a short preview shot between two title cards belongs to the intro; at the start of a LATER look it does not
+two = sg.flag_parts([(0, 5), (5, 11), (11, 16), (16, 60)], np.array([True] * 60 + [False] * 72 + [True] * 60 + [False] * 528), long=True)
+assert two[:3] == [sg.SKIP_SCENE] * 3 and two[3] == "", two
+lone = sg.flag_parts([(0, 8), (8, 20)], np.array([False] * 96 + [True] * 144), long=True, at_start=False)
+assert lone[0] == "" , lone                                                    # a real move is not swallowed just because it is first
+# a long video is not shredded into dozens of pieces: cuts are at least LONG_MIN_GAP apart (quick clips keep their 1 s)
+busy = np.concatenate([np.full((48, sg.H, sg.W, 3), int(rng.integers(30, 220)), np.uint8) +
+                       rng.integers(0, 20, (48, sg.H, sg.W, 3), dtype=np.uint8) for _ in range(30)])    # a new picture every 4 s, 120 s
+gaps = np.diff(sg.detect(busy))
+assert len(gaps) and gaps.min() >= sg.LONG_MIN_GAP - 0.2, gaps
+
 if not sg.available():
     print("ffmpeg not installed: skipped the video checks\nall passed"); raise SystemExit
 
@@ -66,4 +97,16 @@ first, later = sg.load_frames(str(two)), sg.load_frames(str(two), start=4)
 assert first[0, 0, 0, 0] > 150 and later[0, 0, 0, 2] > 150 and later[0, 0, 0, 0] < 80      # red at the start, blue from 4 s
 assert 40 <= len(later) <= 52 and len(sg.load_frames(str(two), start=100)) == 0           # past the end: nothing, no crash
 assert len(sg.load_frames(str(two), start=-5)) == len(first)                              # a negative start is just the start
+# the copy the browser plays: already H.264 -> only re-wrapped; anything else -> converted; always plays
+h264 = tmp / "h.mp4"
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=160x90:d=2:r=12", "-pix_fmt", "yuv420p",
+                "-c:v", "libx264", str(h264)], check=True)
+assert sg.codecs(str(h264))[0].startswith("h264/") and sg.codecs(str(tmp / "missing.mp4")) == ("", "")
+out = tmp / "p.mp4"
+assert sg.player_copy(str(h264), str(out)) and sg.codecs(str(out))[0].startswith("h264/yuv420p") and abs(sg.duration(str(out)) - 2) < 0.3
+assert not sg.player_copy(str(tmp / "missing.mp4"), str(tmp / "q.mp4"))
+vp9 = tmp / "v.webm"                                                           # not H.264: must be converted to something every browser plays
+if subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=160x90:d=2:r=12", "-c:v", "libvpx", str(vp9)]).returncode == 0:
+    out2 = tmp / "p2.mp4"
+    assert sg.player_copy(str(vp9), str(out2)) and sg.codecs(str(out2))[0].startswith("h264/yuv420p")
 print("all passed")

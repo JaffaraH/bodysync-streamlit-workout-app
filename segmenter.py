@@ -12,6 +12,7 @@ How it finds the cuts (trial and numbers: experiments/segment_trial/README.md):
 Everything that touches ffmpeg runs with a timeout and a file-only protocol whitelist (a video container must not be
 able to make ffmpeg open network addresses). The pure parts (cuts, join, split) are tested without ffmpeg.
 """
+import json
 import shutil
 import subprocess
 import tempfile
@@ -29,6 +30,12 @@ MIN_STRENGTH = 0.08    # and a floor on the raw change, so a video with no real 
 SHORT_CLIP = 16       # seconds: up to this long a video is assumed to hold quick moves
 MAX_SECONDS = 180      # longer videos are cut off here (analysis time and storage)
 MAX_MOVES = 20
+LONG_SECONDS = 60      # a look at more than this is a full class or reel, not one quick clip
+LONG_MIN_GAP = 10.0    # ... where a move is never shorter than this (the 1 s of a quick clip would shred a class into dozens of pieces)
+MIN_MOVE = 6.0         # ... and a part shorter than this is not offered as a move (title flashes, preview montages)
+OFF_FLOOR = 0.06       # a picture this far from the video's usual picture (0..1 of full brightness) is "not the main scene"
+TRAILER = 12.0        # a preview shot shorter than this, between title cards, is part of the intro
+OFF_SHARE = 0.4        # a part is flagged when at least this share of it is not the main scene
 CLIP_SECONDS = 6       # a move's looping preview is at most this long
 _TIMEOUT = 90
 _SAFE = ["-protocol_whitelist", "file,pipe"]   # before -i: never open network addresses named inside a file
@@ -94,6 +101,8 @@ def detect(frames, fps=FPS, min_gap=MIN_GAP, max_cuts=MAX_MOVES - 1):
         z = np.maximum(z, zr * w)
         raw = np.maximum(raw, nr * w)
     gap = max(min_gap, 2 * L / fps)   # one change makes a wide bump; keep only its top
+    if n / fps > LONG_SECONDS:
+        gap = max(gap, LONG_MIN_GAP)  # a full class: moves are long, so ignore the small changes inside one
     ok = (z >= MIN_Z) & (raw >= MIN_STRENGTH)
     picked = []
     for i in sorted(np.flatnonzero(ok), key=lambda k: -z[k]):   # strongest first
@@ -108,6 +117,99 @@ def segments(cuts, duration):
     """[(start, end), ...] from cut times and the video length. Cuts outside (0, duration) are ignored."""
     edges = [0.0] + sorted({c for c in cuts if 0 < c < duration}) + [float(duration)]
     return [(a, b) for a, b in zip(edges, edges[1:]) if b - a > 0.05]
+
+
+def usual_picture(path):
+    """The video's usual picture (per-pixel median of pictures sampled across the WHOLE video, about one every 5 s, from key
+    frames only so it is quick). Taken over the whole video so that a window that is mostly talking still knows what the
+    workout looks like. None when it can't be read."""
+    try:
+        r = _run(["ffmpeg", "-loglevel", "error", *_SAFE, "-skip_frame", "nokey", "-i", path, "-an",
+                  "-vf", f"fps=1/5,scale={W}:{H}", "-frames:v", "400", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    n = len(r.stdout) // (W * H * 3)
+    if n < 3:
+        return None
+    return np.median(np.frombuffer(r.stdout[:n * W * H * 3], np.uint8).reshape(n, H, W, 3).astype(np.float32), axis=0)
+
+
+def off_scene(frames, usual=None):
+    """True for every picture that is far from the video's usual picture. Title cards, a logo screen, an ad, a talking
+    stretch or a different room stand out; the person moving in the usual room does not. `usual` comes from
+    usual_picture(); without it the window's own median is used, and then nothing is flagged when no picture dominates
+    (so a video made of several equal scenes is never wrongly flagged)."""
+    n = len(frames)
+    if n == 0:
+        return np.zeros(0, bool)
+    own = usual is None
+    if own:
+        usual = np.median(frames[:: max(1, n // 300)].astype(np.float32), axis=0)
+    d = np.concatenate([np.abs(frames[i:i + 200].astype(np.float32) - usual).mean(axis=(1, 2, 3)) / 255
+                        for i in range(0, n, 200)])
+    off = d > max(OFF_FLOOR, 5 * float(np.median(d)) if own else OFF_FLOOR)
+    return off if not own or off.mean() < 0.4 else np.zeros(n, bool)
+
+
+def with_scene_edges(cuts, off, fps=FPS, min_run=1.0):
+    """Cuts plus a cut wherever a run of 'not the main scene' pictures (at least min_run seconds) begins or ends, so a
+    title card is a part of its own. A detected cut within 2 s of such an edge is dropped in its favour."""
+    edges, start = [], None
+    for i, o in enumerate(list(off) + [False]):
+        if o and start is None:
+            start = i
+        elif not o and start is not None:
+            if (i - start) / fps >= min_run:
+                edges += [start / fps, i / fps]
+            start = None
+    edges = [round(e, 2) for e in edges if 0 < e < len(off) / fps - 0.05]
+    return sorted(set([c for c in cuts if all(abs(c - e) >= 2.0 for e in edges)] + edges))
+
+
+SKIP_SCENE = "Looks like a title card or a different scene, not a move"
+SKIP_SHORT = "Too short to be a move"
+
+
+def flag_parts(segs, off, fps=FPS, long=False, at_start=False):
+    """For each (start, end) part, '' when it can be a move, or the reason it probably is not (SKIP_SCENE, SKIP_SHORT).
+    Only a suggestion: the person can tick any of them. The too-short rule applies to long videos only. at_start says this
+    look begins at the very start of the video (where an intro montage can be)."""
+    out = []
+    for a, b in segs:
+        i, j = int(a * fps), max(int(b * fps), int(a * fps) + 1)
+        share = float(off[i:j].mean()) if len(off) >= j and j > i else 0.0
+        out.append(SKIP_SCENE if share >= OFF_SHARE else SKIP_SHORT if long and b - a < MIN_MOVE else "")
+    # A short preview shot squeezed between title cards (or between the video's start and one) belongs to the intro too.
+    for k, (a, b) in enumerate(segs):
+        if not out[k] and b - a < TRAILER:
+            before = (k == 0 and at_start) or (k > 0 and out[k - 1] == SKIP_SCENE)
+            after = k < len(segs) - 1 and out[k + 1] == SKIP_SCENE
+            if before and after:
+                out[k] = SKIP_SCENE
+    return out
+
+
+def merge_skipped(cuts, duration, reasons):
+    """Fold each run of neighbouring flagged parts into one (so an intro made of seven flashes is ONE unticked card).
+    reasons is flag_parts() for segments(cuts, duration). Returns (new cuts, {(start, end): reason} for the flagged parts)."""
+    segs = segments(cuts, duration)
+    keep, skip, run = [], {}, []
+
+    def close():
+        if run:
+            why = SKIP_SCENE if SKIP_SCENE in [r for _, r in run] else run[0][1]
+            skip[(round(run[0][0][0], 2), round(run[-1][0][1], 2))] = why
+            run.clear()
+
+    for k, (g, why) in enumerate(zip(segs, reasons)):
+        if why:
+            run.append((g, why))
+        else:
+            close()
+        if k and not (why and reasons[k - 1]):
+            keep.append(g[0])       # a cut stays unless it sits between two flagged parts
+    close()
+    return sorted(c for c in keep if 0 < c < duration), skip
 
 
 def join(cuts, i):
@@ -162,6 +264,38 @@ def duration(path):
         return max(0.0, float(r.stdout.strip()))
     except (ValueError, subprocess.TimeoutExpired, OSError):
         return 0.0
+
+
+def codecs(path):
+    """('h264', 'aac') style names of the first video and audio streams ('' when missing or unreadable)."""
+    out = {"video": "", "audio": ""}
+    try:
+        r = _run(["ffprobe", *_SAFE, "-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt", "-of", "json", path], text=True)
+        for st in json.loads(r.stdout).get("streams", []):
+            if st.get("codec_type") in out and not out[st["codec_type"]]:
+                out[st["codec_type"]] = st.get("codec_name", "") + ("/" + st["pix_fmt"] if st.get("pix_fmt") else "")
+    except (ValueError, subprocess.TimeoutExpired, OSError):
+        pass
+    return out["video"], out["audio"]
+
+
+PLAYER_TIMEOUT = 900   # seconds a conversion for the player may take (a long phone video in a different format)
+
+
+def player_copy(path, out):
+    """Write a copy of the video that EVERY browser can play: H.264 video + AAC sound, with the index at the front so it
+    starts playing before it is all downloaded. A file that is already H.264/AAC is only re-wrapped (about a second); a phone's
+    HEVC .mov, a VP9 .webm and the like are converted (capped at 720 p high, so also smaller). Returns True when `out` was made."""
+    video, audio = codecs(path)
+    ok = video.startswith("h264/yuv420p") and audio.split("/")[0] in ("", "aac", "mp3")
+    cmd = ["ffmpeg", "-loglevel", "error", "-y", *_SAFE, "-i", path, "-map", "0:v:0", "-map", "0:a:0?"]
+    cmd += ["-c", "copy"] if ok else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p",
+                                      "-vf", "scale=-2:'min(720,ih)'", "-c:a", "aac", "-b:a", "96k"]
+    try:
+        r = subprocess.run([*cmd, "-movflags", "+faststart", out], capture_output=True, timeout=PLAYER_TIMEOUT)
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return r.returncode == 0 and Path(out).exists() and Path(out).stat().st_size > 0
 
 
 def load_frames(path, start=0):

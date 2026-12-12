@@ -78,7 +78,10 @@ def _publish_file(s):
         except OSError:
             pass
     name = uuid.uuid4().hex + ".mp4"
-    (UPLOADS / name).write_bytes(s["data"])
+    # Not the raw upload: a copy every browser can play (a phone's HEVC .mov saved as .mp4 would show a black box or fail).
+    with _temp(s["data"]) as path, st.spinner("Getting your video ready to play..."):
+        if not (segmenter.available() and segmenter.player_copy(path, str(UPLOADS / name))):
+            (UPLOADS / name).write_bytes(s["data"])      # no ffmpeg or it could not convert: serve it as it came
     s["file"] = name
     return URL_PREFIX + name
 
@@ -414,13 +417,24 @@ def _scan(s, data, offset):
                 return
             bar.progress(0.1, text="Step 2 of 3: watching for where one move ends and the next begins")
             frames = segmenter.load_frames(path, offset)
-            cuts = segmenter.detect(frames)
             window = min(full - offset, segmenter.MAX_SECONDS)
+            sig = (len(data), hash(data[:65536]))
+            if s.get("usual_for") != sig:     # what the whole video usually looks like, found once per video
+                s["usual"], s["usual_for"] = segmenter.usual_picture(path), sig
+            off = segmenter.off_scene(frames, s.get("usual"))      # title cards, ads, talking: not the workout
+            # cut where a title card starts and ends, drop the tiny cuts inside an intro, and fold each run of
+            # not-a-move parts into one card that starts unticked (the person can still tick it)
+            cuts = segmenter.with_scene_edges(segmenter.detect(frames), off)
+            parts = segmenter.segments(cuts, window)
+            cuts, skip = segmenter.merge_skipped(cuts, window, segmenter.flag_parts(
+                parts, off, long=window > segmenter.LONG_SECONDS, at_start=offset < 1))
             segs = [(a + offset, b + offset) for a, b in segmenter.segments(cuts, window)]
             clips = _cut_clips(path, segs, bar, 0.5, 0.5, f"Found {len(segs)} move{'s' if len(segs) != 1 else ''}. Step 3 of 3: preview")
         bar.progress(1.0, text="All done")
         status.update(label="Done", state="complete")
-    s.update(kind="video", data=data, length=window, base=offset, full=full, cuts=cuts, clips=clips)
+    s.update(kind="video", data=data, length=window, base=offset, full=full, cuts=cuts, clips=clips, skip=skip)
+    for k in [k for k in st.session_state if str(k).startswith(("vi_in_", "vi_nm_"))]:
+        del st.session_state[k]           # ticks and names of the previous look belong to its cards, not these
     s["gen"] = s.get("gen", 0) + 1     # new move ids: the old cards' names and ticks belong to the old look
     _video_moves(s)
 
@@ -435,7 +449,9 @@ def _video_moves(s):
         with _temp(s["data"]) as path:
             for g in missing:
                 s["clips"][g] = segmenter.clip_gif(path, *g)
-    s["moves"] = [{"id": f"v{g[0]:.2f}", "seg": g, "name": f"Move {segmenter.stamp(g[0])}"} for g in segs]
+    skip = s.get("skip", {})      # parts that are probably not a move, keyed by their time inside this look
+    s["moves"] = [{"id": f"v{g[0]:.2f}", "seg": g, "name": f"Move {segmenter.stamp(g[0])}",
+                   "skip": skip.get((round(g[0] - base, 2), round(g[1] - base, 2)), "")} for g in segs]
 
 
 def _scan_box(s):
@@ -488,7 +504,8 @@ def _review(username, s):
     st.markdown(f"**{len(moves)} move{'s' if len(moves) != 1 else ''} found**")
     if s.get("more"):
         st.caption(f"This page has {s['more']} more. Save these first, then paste the link again for the rest.")
-    st.caption("All of them are ticked. Untick any you don't want, or rename them."
+    st.caption(("All of them are ticked." if not any(m.get("skip") for m in moves) else
+                "The ones that look like a title card or talking start unticked.") + " Untick any you don't want, or rename them."
                + (" Two moves that are really one? Tap Join. One that is really two? Tap Split." if video and not s.get("exact") else ""))
     for i, m in enumerate(moves):
         with st.container(border=True):
@@ -501,7 +518,9 @@ def _review(username, s):
             else:
                 ui.demo(m["url"], max_h="26vh")
             st.text_input("Name", value=m["name"], key=f"vi_nm_{m['id']}", max_chars=50, label_visibility="collapsed")
-            st.checkbox("Include", value=True, key=f"vi_in_{m['id']}")
+            if m.get("skip"):
+                st.caption(f":material/visibility_off: {m['skip']}. It starts unticked.")
+            st.checkbox("Include", value=not m.get("skip"), key=f"vi_in_{m['id']}")
             _tag_editor(m, s)
             if video and not s.get("exact"):
                 with ui.pair(f"vi-cut{i}") as (a, b):

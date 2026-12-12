@@ -135,7 +135,13 @@
     player = {getCurrentTime: () => v.currentTime, getDuration: () => v.duration || 0, seekTo: t => { v.currentTime = t; },
               playVideo: () => v.play(), setPlaybackRate: r => { v.playbackRate = r; }};
     v.onloadedmetadata = () => { ready = true; status(""); };
-    v.onerror = () => status("This video can't be played here. Try an MP4.");
+    // Say WHY, so a failure can be told apart: the file isn't there (404), the server refused, or the browser can't decode it.
+    v.onerror = async () => {
+      let http = "";
+      try { http = " (the server answered " + (await fetch(src, {method: "HEAD"})).status + ")"; } catch (e) { http = " (the server could not be reached)"; }
+      const why = {1: "it was stopped", 2: "the connection dropped", 3: "the picture could not be decoded", 4: "this browser does not support its format"}[v.error && v.error.code] || "unknown reason";
+      status("This video can't be played here: " + why + http + ". Try another browser, or an H.264 MP4.");
+    };
   }
   function load(id) {
     videoId = id;

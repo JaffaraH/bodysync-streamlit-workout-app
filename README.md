@@ -1,22 +1,45 @@
-# BodySync
+<h1 align="center">BodySync</h1>
 
-A free, phone-first workout app built with [Streamlit](https://streamlit.io). Pick a workout or build your own,
-follow it set by set, and see your progress add up. Every tip in the app is backed by a cited study.
+<p align="center">
+A free, phone-first workout app. Pick a workout or build your own, follow it set by set, and see your progress add up.<br>
+Every tip in the app is backed by a cited study.
+</p>
 
-<img src="docs/demo.gif" width="300" align="right" alt="Demo: workouts, what each move works, a set with a moving demo, the rest timer, building a playlist, a skill ladder, and progress">
+<p align="center">
+  <a href="https://bodysync-workout.streamlit.app"><b>Open the live app</b></a> ·
+  <a href="PRIVACY.md">Privacy</a> ·
+  <a href="https://github.com/JaffaraH/bodysync-workout-app/issues">Report a problem</a>
+</p>
 
-### What makes it different
+<p align="center">
+  <img src="docs/demo.gif" width="300" alt="Demo: workouts, what each move works, a set with a moving demo, the rest timer, building a playlist, a skill ladder, and progress">
+</p>
+
+**Try it:** open the [live app](https://bodysync-workout.streamlit.app) and tap **Continue with Google**. Any Google account works.
+There is nothing to install. Your workouts are saved in a hidden folder in *your own* Google Drive, and the people who run
+BodySync can't see them. The free host sleeps when idle, so the first visit can take about 30 seconds.
+
+## What makes it different
 
 - **Backed by research.** Every recommendation links to the study it comes from.
 - **Explains the why.** Each move says what it works and how it fits your goal.
 - **Honest goals.** For example, the flat-stomach plan says ab moves alone don't burn belly fat, and pairs strength with walking.
 - **Gets harder with you.** It suggests your next weight and reps from what you did last time.
-- **Yours to build.** Make playlists from 870+ exercises, or add your own with two photos.
+- **Yours to build.** Make playlists from 870+ exercises, add your own with photos, or turn a workout video or link into a playlist.
 - **Your data stays yours.** With Google sign-in, everything is saved to your own Google account, not to a database we run.
 
-**Built with:** Python, Streamlit, Google sign-in and Google Drive, Gemini (optional), SQLite for local use.
+## For reviewers: how it is built
 
-<br clear="right">
+- **Stack:** Python and [Streamlit](https://streamlit.io); Google sign-in (OpenID Connect) and Google Drive; Gemini for the optional AI features; SQLite for local use.
+- **No server-side database for users.** Each person's data is one JSON file in their Drive's private app-data folder
+  (`drive.appdata`, a non-sensitive scope), so the host never holds workout data. See [db_drive.py](db_drive.py) and [PRIVACY.md](PRIVACY.md).
+- **One storage interface, four backends** (SQLite, Drive, Postgres, BigQuery) behind `db.py`, so pages never know where data lives.
+- **Logic kept apart from screens.** Training rules (progressive overload, skill ladders, protein targets) have no Streamlit
+  imports and are unit-tested. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- **Tests:** 23 test files plus a compile and lint pass, run with one command (`python tests/run_all.py`, must say ALL CLEAN).
+  They include a hostile-input test and a simulated Drive (saving, expired sign-in, full storage, refused access).
+- **Evidence over claims:** health advice cites sources in [research.json](research.json); the audit is in [docs/RESEARCH_AUDIT.md](docs/RESEARCH_AUDIT.md).
+- **Status:** live on Streamlit Community Cloud. Open items are tracked in [PROJECT_STATE.md](PROJECT_STATE.md).
 
 ## Features
 
@@ -63,6 +86,7 @@ python tests/run_all.py   # compiles everything, runs pyflakes and every tests/t
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is organised, and how to add workouts, exercises and skills.
 - [DEPLOY.md](DEPLOY.md): host your own copy with Google sign-in.
+- [site/](site/): the plain homepage and policy page, in case a custom domain is ever needed.
 - [PRIVACY.md](PRIVACY.md): what is stored and where.
 - [docs/RESEARCH_AUDIT.md](docs/RESEARCH_AUDIT.md) and [research.json](research.json): the research behind each recommendation.
 
