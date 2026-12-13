@@ -9,26 +9,27 @@
        -> {type:"streamlit:setComponentValue", value, dataType:"json"}   -> {type:"streamlit:setFrameHeight", height} -->
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-  :root { color-scheme: light dark; --p:#7C3AED; --pink:#DB2777; }
-  body { margin:0; font:15px Inter,system-ui,sans-serif; color:#1B1740; }
-  @media (prefers-color-scheme: dark) { body { color:#EDEBFF; } .chip { background:#1f1c3d !important; } input { background:#15122b !important; } }
+  /* Colours follow the APP's theme (Streamlit sends it with every render), not the computer's: the app can be in light mode
+     on a dark computer, and the other way round. These are the light values; applyTheme() swaps them for dark. */
+  :root { --p:#7C3AED; --pink:#DB2777; --text:#1B1740; --card:#EDE9FE; --field:#fff; --line:#DDD6FE; --warn-bg:#FEF3C7; --warn:#78350F; }
+  body { margin:0; font:15px Inter,system-ui,sans-serif; color:var(--text); background:transparent; }
   #player { width:100%; aspect-ratio:16/9; border-radius:14px; overflow:hidden; background:#000; }
   .row { display:flex; gap:8px; margin-top:8px; align-items:stretch; }
-  button { flex:1; border:1px solid #DDD6FE; background:transparent; color:inherit; border-radius:12px; padding:10px 6px; font:inherit; font-weight:600; cursor:pointer; }
+  button { flex:1; border:1px solid var(--line); background:transparent; color:inherit; border-radius:12px; padding:10px 6px; font:inherit; font-weight:600; cursor:pointer; }
   button.on { background:var(--p); color:#fff; border-color:var(--p); }
   button:disabled { opacity:.45; cursor:default; }
   .go { background:var(--p); color:#fff; border:0; padding:14px 8px; font-size:16px; }
   .go.end { background:var(--pink); }
   .field { flex:1; display:flex; flex-direction:column; font-size:12px; opacity:.85; gap:3px; }
-  input { width:100%; box-sizing:border-box; border:1px solid #DDD6FE; border-radius:10px; padding:9px 8px; font:inherit; font-size:16px; text-align:center; background:#fff; color:inherit; }
+  input { width:100%; box-sizing:border-box; border:1px solid var(--line); border-radius:10px; padding:9px 8px; font:inherit; font-size:16px; text-align:center; background:var(--field); color:inherit; }
   input.bad { border-color:var(--pink); }
-  .chip { margin-top:8px; padding:10px 12px; border-radius:12px; background:#EDE9FE; }
+  .chip { margin-top:8px; padding:10px 12px; border-radius:12px; background:var(--card); }
   .chip .top { display:flex; align-items:center; justify-content:space-between; font-weight:650; }
   .chip .top button { flex:none; border:0; padding:2px 10px; font-size:18px; }
   .chip .row { margin-top:6px; }
   .chip .play { flex:none; padding:8px 12px; }
-  .undo { margin-top:8px; padding:10px 12px; border-radius:12px; background:#FEF3C7; color:#78350F; display:flex; justify-content:space-between; align-items:center; }
-  .undo button { flex:none; border:0; background:transparent; color:#78350F; text-decoration:underline; padding:0 4px; }
+  .undo { margin-top:8px; padding:10px 12px; border-radius:12px; background:var(--warn-bg); color:var(--warn); display:flex; justify-content:space-between; align-items:center; }
+  .undo button { flex:none; border:0; background:transparent; color:var(--warn); text-decoration:underline; padding:0 4px; }
   small { opacity:.7; display:block; margin-top:8px; }
 </style></head>
 <body>
@@ -179,8 +180,18 @@
     window.onYouTubeIframeAPIReady = go;
     const s = document.createElement("script"); s.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(s);
   }
+  function applyTheme(th) {
+    const dark = !!th && th.base === "dark", r = document.documentElement.style;
+    r.colorScheme = dark ? "dark" : "light";
+    const v = dark ? {text: "#EDEBFF", card: "#1f1c3d", field: "#15122b", line: "#2B2757", "warn-bg": "#4a3a12", warn: "#FDE68A"}
+                   : {text: "#1B1740", card: "#EDE9FE", field: "#ffffff", line: "#DDD6FE", "warn-bg": "#FEF3C7", warn: "#78350F"};
+    for (const k in v) r.setProperty("--" + k, v[k]);
+    if (th && th.primaryColor) r.setProperty("--p", th.primaryColor);
+  }
+  applyTheme(null);
   window.addEventListener("message", e => {
     if (!e.data || e.data.type !== "streamlit:render") return;
+    applyTheme(e.data.theme);
     const a = e.data.args || {};
     if (a.src && a.src !== videoId) { loadFile(a.src, a.fallback); marks = a.marks || []; lastSeed = a.seed; paint(); if (marks.length) emit(); }
     else if (a.video_id && a.video_id !== videoId) { load(a.video_id); marks = a.marks || []; lastSeed = a.seed; paint(); }

@@ -30,6 +30,12 @@ HANDOFF_PROMPT.md
 # my local notes: launch guide, to-do lists, logo files (public repo, so never committed)
 notes/
 
+# prompts, briefs and hand-overs written for an AI chat: this repo is PUBLIC, so they live in notes/ and are never committed
+*PROMPT*.md
+*BRIEF*.md
+*HANDOFF*.md
+*HANDOVER*.md
+
 # trial videos (generated)
 experiments/segment_trial/*.mp4
 experiments/segment_trial/*.json
