@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import protein  # noqa: E402
+from bodysync.screens import protein  # noqa: E402
 
 # 68 kg: 1.6 g/kg = 109 g a day, about 27 g per meal over 4 meals
 assert protein.target_g(68) == (109, 27)

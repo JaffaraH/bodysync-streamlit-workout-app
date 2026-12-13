@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import folders as fo  # noqa: E402
+from bodysync.core import folders as fo  # noqa: E402
 
 s = fo.empty()
 s, abs_id, err = fo.create(s, "  ABS  ")
@@ -57,7 +57,7 @@ good = fo.normalize(bad)
 assert good == {"folders": [{"id": "a", "name": "Ok"}], "assign": {"P": "a"}}
 
 # a name typed by a person is shown as plain text, never as a link or a picture (Streamlit titles/toasts parse Markdown)
-import ui  # noqa: E402
+from bodysync.screens import ui  # noqa: E402
 
 assert ui.md_escape("[click](http://x)") == "\\[click\\]\\(http\\://x\\)"
 assert ui.md_escape("![](http://x/a.png)").startswith("\\!\\[")

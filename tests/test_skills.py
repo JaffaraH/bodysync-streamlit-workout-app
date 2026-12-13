@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import skills_logic as sk  # noqa: E402
+from bodysync.core import skills_logic as sk  # noqa: E402
 
 
 def test_ladders_are_well_formed():
@@ -30,7 +30,7 @@ def test_library_names_exist_if_present():
 
 def test_form_cues_match_the_library():
     import json
-    cues = {k: v for k, v in json.loads((Path(__file__).resolve().parent.parent / "form_cues.json").read_text()).items() if not k.startswith("_")}
+    cues = {k: v for k, v in json.loads((Path(__file__).resolve().parent.parent / "bodysync" / "content" / "form_cues.json").read_text()).items() if not k.startswith("_")}
     assert len(cues) >= 15
     for name, tip in cues.items():
         assert len(tip["cues"]) == 3 and tip["watch"] and tip["feel"] and tip["easier"], name

@@ -7,8 +7,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PIL import Image  # noqa: E402
 
-import exercise_data  # noqa: E402
-import training  # noqa: E402
+from bodysync.content import exercise_data  # noqa: E402
+from bodysync.core import training  # noqa: E402
 
 
 def _photo(color):
@@ -84,13 +84,13 @@ print("all passed")
 
 
 # --- two custom exercises whose names make the same slug must not share an id (crashed the picker: duplicate widget key) ---
-import exercise_data as _ed2  # noqa: E402
+from bodysync.content import exercise_data as _ed2  # noqa: E402
 _a = _ed2.make_custom("Push-up", "chest", "body only", False, "", [])
 _b = _ed2.make_custom("push up!", "chest", "body only", False, "", [])
 _c = _ed2.make_custom("!!!", "chest", "body only", False, "", [])
 _d = _ed2.make_custom("???", "chest", "body only", False, "", [])
 assert len({_a["id"], _b["id"], _c["id"], _d["id"]}) == 4, (_a["id"], _b["id"], _c["id"], _d["id"])
 assert _a["id"] == _ed2.make_custom("Push-up", "chest", "body only", False, "", [])["id"]      # same name, same id: stable
-import ui as _ui2  # noqa: E402
+from bodysync.screens import ui as _ui2  # noqa: E402
 assert _ui2.row_key({"id": "custom-x", "name": "A"}) != _ui2.row_key({"id": "custom-x", "name": "B"})   # even older saves with one id
 print("all passed")

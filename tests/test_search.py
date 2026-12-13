@@ -9,8 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import config  # noqa: E402
-import exercise_search as xs  # noqa: E402
+from bodysync import config  # noqa: E402
+from bodysync.core import exercise_search as xs  # noqa: E402
 
 lib = json.loads(config.EXERCISES_JSON_PATH.read_text())
 names = lambda q: [e["name"] for e in xs.rank(lib, q)]  # noqa: E731

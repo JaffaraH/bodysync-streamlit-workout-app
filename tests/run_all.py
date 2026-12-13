@@ -15,7 +15,7 @@ PY = sys.executable
 bad = []
 
 # 1. compile
-files = [p for p in ROOT.glob("*.py")] + [p for p in (ROOT / "tests").glob("*.py")]
+files = [*ROOT.glob("*.py"), *(ROOT / "bodysync").rglob("*.py"), *(ROOT / "tests").glob("*.py")]
 for p in files:
     r = subprocess.run([PY, "-m", "py_compile", str(p)], capture_output=True, text=True)
     if r.returncode:

@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import training as t  # noqa: E402
+from bodysync.core import training as t  # noqa: E402
 
 TODAY = date(2026, 11, 22)
 

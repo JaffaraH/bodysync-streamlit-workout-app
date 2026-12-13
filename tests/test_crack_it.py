@@ -10,10 +10,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import link_meta as lm  # noqa: E402
-import page_import as pi  # noqa: E402
-import tagger as tg  # noqa: E402
-import video_links as vl  # noqa: E402
+from bodysync.services import link_meta as lm  # noqa: E402
+from bodysync.services import page_import as pi  # noqa: E402
+from bodysync.core import tagger as tg  # noqa: E402
+from bodysync.services import video_links as vl  # noqa: E402
 
 NASTY = ["", " ", "\x00", "\n\n", "a" * 100_000, "http://", "https://", "https:///x", "http://[::1", "http://0x7f.1/", "http://2130706433/",
          "http://localhost:8501/\x00", "https://a.com/%00%0d%0a", "javascript:alert(1)", "data:text/html;base64,AAAA", "file:///etc/passwd",
@@ -56,14 +56,14 @@ assert all(m["url"].startswith("http") for m in pi.parse_moves(evil, "https://a.
 assert all(len(m["name"]) <= 50 for m in pi.parse_moves(evil, "https://a.com/"))
 
 # whatever a page says, an exercise record made from it has the same, safe shape
-import exercise_data as ed  # noqa: E402
+from bodysync.content import exercise_data as ed  # noqa: E402
 x = ed.make_custom("<script>alert(1)</script>", "chest", "body only", False, "", [], tags=["<b>x</b>"] * 30, source="javascript:alert(1)" * 50,
                    link={"kind": "youtube", "url": "https://www.youtube.com/watch?v=ay15dc2cvm0", "start": 5, "end": 9})
 assert len(x["tags"]) == 1 and len(x["source"]) <= 200 and x["link"]["start"] == 5
 
 # a person's own version of a library exercise (typed text, and saved data that someone hand-edited): never raises, always bounded
-import exercise_overrides as xo  # noqa: E402
-import exercise_search as xs  # noqa: E402
+from bodysync.core import exercise_overrides as xo  # noqa: E402
+from bodysync.core import exercise_search as xs  # noqa: E402
 for a in NASTY + RAND:
     one = xo.make(a, a, [a, a], [a], a)
     assert isinstance(one, dict) and len(one.get("title", "")) <= xo.TITLE_MAX and len(one.get("instructions", [])) <= xo.STEPS_MAX

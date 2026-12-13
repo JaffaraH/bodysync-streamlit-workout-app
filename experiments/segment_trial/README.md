@@ -1,6 +1,6 @@
 # Segment trial: cutting a fast workout video into moves, without AI
 
-Experiment behind the import feature (PROJECT_STATE.md: IMP-01, IMP-04). Not part of the app.
+Experiment behind the import feature (docs/PROJECT_STATE.md: IMP-01, IMP-04). Not part of the app.
 
 - `gen.py` makes 30 synthetic "fast workout reel" videos with known cut points (6 situations x 5 seeds).
 - `trial.py` runs six methods on them; each method's one setting is tuned on seeds 0-1 and scored on seeds 2-4.

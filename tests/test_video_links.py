@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from video_links import classify  # noqa: E402
+from bodysync.services.video_links import classify  # noqa: E402
 
 # YouTube in all its shapes -> one canonical link, time-markable and slowable
 for url in ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "youtu.be/dQw4w9WgXcQ?si=abc",
@@ -39,7 +39,7 @@ for bad in ["", "   ", "javascript:alert(1)", "file:///etc/passwd", "data:text/h
 assert classify(None).kind == "rejected"
 
 # Pinterest / Instagram / Facebook / TikTok videos: a plain "no" that names the way that works; YouTube and pages are not refused
-import video_links as vl  # noqa: E402
+from bodysync.services import video_links as vl  # noqa: E402
 for k in ("pinterest", "instagram", "facebook", "tiktok"):
     m = vl.unsupported_message(k)
     assert "screen-record" in m and k.capitalize() in m.replace("Tiktok", "TikTok").replace("TikTok", "Tiktok"), (k, m)
@@ -47,7 +47,7 @@ for k in ("youtube", "page", "image", "rejected", "", None):
     assert vl.unsupported_message(k) == "", k
 
 # the loop page: a chosen YouTube part loops from its own start; anything else gets no page; nothing odd can reach the page
-import link_meta as _lm  # noqa: E402
+from bodysync.services import link_meta as _lm  # noqa: E402
 _h = _lm.loop_html({"kind": "youtube", "url": "https://www.youtube.com/watch?v=I86k4ZuGJc0", "start": 273, "end": 275})
 assert "var S=273,E=275" in _h and "'I86k4ZuGJc0'" in _h and "seekTo(S" in _h and "mute" in _h
 assert _lm.loop_html({"kind": "youtube", "url": "https://youtu.be/I86k4ZuGJc0", "start": 5, "end": 5}) == ""      # no part chosen

@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import page_import as pi  # noqa: E402
+from bodysync.services import page_import as pi  # noqa: E402
 
 PAGE = """
 <header><a href="/"><img src="https://x.com/logo_brand.png" alt="Brand logo"></a></header>

@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import link_meta as lm  # noqa: E402
+from bodysync.services import link_meta as lm  # noqa: E402
 
 
 class Resp:

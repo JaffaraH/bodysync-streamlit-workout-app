@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PIL import Image  # noqa: E402
 
-import bulk_add  # noqa: E402
+from bodysync.screens import bulk_add  # noqa: E402
 
 
 def test_names_come_from_file_names_but_not_from_camera_names():

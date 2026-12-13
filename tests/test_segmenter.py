@@ -8,7 +8,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import segmenter as sg  # noqa: E402
+from bodysync.core import segmenter as sg  # noqa: E402
 
 # --- pure logic ---
 assert sg.segments([4, 8], 12) == [(0.0, 4), (4, 8), (8, 12.0)]

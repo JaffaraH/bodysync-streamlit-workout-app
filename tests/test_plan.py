@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import plan  # noqa: E402
+from bodysync.screens import plan  # noqa: E402
 
 
 def test_spread_matches_goal_and_leaves_a_day_between():
@@ -35,7 +35,7 @@ def test_spaced_keeps_strength_days_apart():
 
 
 def test_every_goal_cites_verified_research():
-    import research
+    from bodysync.core import research
     for gid, (_, _, rids) in plan.GOALS.items():
         assert rids, gid
         for rid in rids:
@@ -147,7 +147,7 @@ def test_splits_cycle_their_playlists():
     assert plan._lift_keys("u", 4, "ppl") == ["cur:push-gym", "cur:pull-gym", "cur:quads-gym", "cur:push-gym"]
     assert plan._lift_keys("u", 2, "nonsense")[0].startswith("cur:")   # an unknown split falls back to full body
     assert set(plan.SPLITS) == {"full", "upper_lower", "ppl"}
-    import today
+    from bodysync.screens import today
     ids = {w["id"] for w in today.curated()}
     for k, (_, _, cyc) in plan.SPLITS.items():
         for key in cyc or []:

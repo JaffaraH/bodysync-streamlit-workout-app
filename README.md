@@ -2,7 +2,7 @@
 
 <p align="center">
 A free, phone-first workout app. Pick a workout or build your own, follow it set by set, and see your progress add up.<br>
-Every tip in the app is backed by a cited study.
+Health tips in the app cite their sources.
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@ BodySync can't see them. The free host sleeps when idle, so the first visit can 
 
 ## What makes it different
 
-- **Backed by research.** Every recommendation links to the study it comes from.
+- **Backed by research.** Health advice cites the study or guideline it comes from.
 - **Explains the why.** Each move says what it works and how it fits your goal.
 - **Honest goals.** For example, the flat-stomach plan says ab moves alone don't burn belly fat, and pairs strength with walking.
 - **Gets harder with you.** It suggests your next weight and reps from what you did last time.
@@ -32,14 +32,31 @@ BodySync can't see them. The free host sleeps when idle, so the first visit can 
 
 - **Stack:** Python and [Streamlit](https://streamlit.io); Google sign-in (OpenID Connect) and Google Drive; Gemini for the optional AI features; SQLite for local use.
 - **No server-side database for users.** Each person's data is one JSON file in their Drive's private app-data folder
-  (`drive.appdata`, a non-sensitive scope), so the host never holds workout data. See [db_drive.py](db_drive.py) and [PRIVACY.md](PRIVACY.md).
-- **One storage interface, four backends** (SQLite, Drive, Postgres, BigQuery) behind `db.py`, so pages never know where data lives.
-- **Logic kept apart from screens.** Training rules (progressive overload, skill ladders, protein targets) have no Streamlit
-  imports and are unit-tested. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- **Tests:** 23 test files plus a compile and lint pass, run with one command (`python tests/run_all.py`, must say ALL CLEAN).
+  (`drive.appdata`, a non-sensitive scope), so the host never holds workout data. See [db_drive.py](bodysync/storage/db_drive.py) and [PRIVACY.md](PRIVACY.md).
+- **One storage interface, four backends** (SQLite, Drive, Postgres, BigQuery) behind [db.py](bodysync/storage/db.py), so pages never know where data lives.
+- **Logic kept apart from screens.** Training rules (progressive overload, skill ladders) live in `bodysync/core/`, have no
+  Streamlit imports (a test checks this) and are unit-tested. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- **Tests:** 29 test files plus a compile and lint pass, run with one command (`python tests/run_all.py`, must say ALL CLEAN).
   They include a hostile-input test and a simulated Drive (saving, expired sign-in, full storage, refused access).
-- **Evidence over claims:** health advice cites sources in [research.json](research.json); the audit is in [docs/RESEARCH_AUDIT.md](docs/RESEARCH_AUDIT.md).
-- **Status:** live on Streamlit Community Cloud. Open items are tracked in [PROJECT_STATE.md](PROJECT_STATE.md).
+- **Evidence over claims:** health advice cites sources in [research.json](bodysync/content/research.json); the audit is in [docs/RESEARCH_AUDIT.md](docs/RESEARCH_AUDIT.md).
+- **Status:** live on Streamlit Community Cloud.
+
+## Project layout
+
+```text
+homepage.py        entry point (streamlit run homepage.py)
+run.py             local launcher: downloads the exercise database, asks for optional keys, starts the app
+bodysync/
+  screens/         every page and shared flow (Streamlit)
+  core/            training rules, no Streamlit, unit-tested
+  storage/         one storage interface, four backends
+  content/         exercise catalog, curated workouts, skill ladders, research (.json)
+  services/        Gemini, GIPHY, exercise database download, links and videos
+tests/             python tests/run_all.py
+docs/              architecture, design rules, deployment, research audit
+experiments/       prototypes behind the video import (splitting a workout video into moves); not part of the app
+site/              plain homepage and privacy page
+```
 
 ## Features
 
@@ -85,10 +102,10 @@ python tests/run_all.py   # compiles everything, runs pyflakes and every tests/t
 ## Details
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is organised, and how to add workouts, exercises and skills.
-- [DEPLOY.md](DEPLOY.md): host your own copy with Google sign-in.
+- [docs/DEPLOY.md](docs/DEPLOY.md): host your own copy with Google sign-in.
 - [site/](site/): the plain homepage and policy page, in case a custom domain is ever needed.
 - [PRIVACY.md](PRIVACY.md): what is stored and where.
-- [docs/RESEARCH_AUDIT.md](docs/RESEARCH_AUDIT.md) and [research.json](research.json): the research behind each recommendation.
+- [docs/RESEARCH_AUDIT.md](docs/RESEARCH_AUDIT.md) and [research.json](bodysync/content/research.json): the research behind each recommendation.
 
 ## Credits
 

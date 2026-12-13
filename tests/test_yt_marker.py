@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from yt_marker import clean_marks, MAX_MARKS  # noqa: E402
+from bodysync.screens.yt_marker import clean_marks, MAX_MARKS  # noqa: E402
 
 assert clean_marks([{"start": 30, "end": 70}, {"start": 5, "end": 20}]) == [{"start": 5, "end": 20}, {"start": 30, "end": 70}]
 assert clean_marks([{"start": 70, "end": 30}, {"start": -1, "end": 5}, {"start": 3, "end": 3}]) == []     # backwards / negative / empty
@@ -17,9 +17,9 @@ print("all passed")
 
 
 # the file-mode source: only this app's own upload folder is ever passed to the player
-import yt_marker as _ym  # noqa: E402
+from bodysync.screens import yt_marker as _ym  # noqa: E402
 assert _ym.clean_marks([{"start": 5, "end": 9}], total=20) == [{"start": 5, "end": 9}]
-import video_import as _vi  # noqa: E402
+from bodysync.screens import video_import as _vi  # noqa: E402
 _vi._drop_file("../../etc/passwd")          # a name we did not make is ignored, never deleted
 _vi._drop_file(None)
 print("all passed")

@@ -18,21 +18,36 @@ frontend code. When someone taps a button, Streamlit reruns the script, and that
 
 ## Files at a glance
 
-| Layer | Files | What they do |
+```text
+homepage.py              entry point (Streamlit runs this file)
+run.py                   friendly local launcher
+bodysync/
+  config.py, paths.py    settings (.env / Streamlit secrets) and folder paths
+  screens/               everything drawn on screen
+  core/                  training rules: no Streamlit, unit-tested
+  storage/               where data is kept: session cache over four backends
+  content/               the exercise catalog and the built-in .json content
+  services/              Gemini, GIPHY, the exercise database download, links and videos
+components/              the YouTube marker (a small HTML component)
+static/                  logo, illustrations and downloaded exercise media (served at /app/static/)
+tests/                   python tests/run_all.py runs everything
+```
+
+| Layer | Folder and files | What they do |
 |---|---|---|
 | **Entry point** | `homepage.py` | Runs on every tap: picks sign-in or the app, builds the page list, runs the current page, draws the tab bar |
-| **Who is signed in** | `auth.py` | Local mode (your computer), Google mode (`st.login`), and the public-address safety check |
-| **Pages** (one function each) | `home.py`, `today.py` (Workouts), `lifts.py` (Library), `skills.py`, `progress.py`, `account.py` (You), `workouts.py` (Exercise library), `nutrition.py`, `chat.py` (FitBuddy AI), `onboarding.py` | Draw a screen from session state; never talk to storage directly |
-| **Flows used by several pages** | `playlist_builder.py`, `exercise_picker.py` (search, filters, create your own, swap), `plan.py` (Plan my week), `formtips.py` (How to do it), `celebration.py`, `gifs.py` (encouragement and G-rated GIFs) | Multi-step flows and shared pickers |
-| **Rules (no Streamlit inside)** | `training.py`, `skills_logic.py`, `protein.py` (maths part), `research.py`, `targets.py`, `body_map.py` | Progressive overload, PR detection, skill ladders, protein targets, citations, what each move works and the feeling-stuck check. Plain functions, unit-tested |
-| **Data** | `session_data.py` → `db.py` → `db_sqlite.py` / `db_drive.py` / `db_postgres.py` / `db_bigquery.py` | A per-session cache over one storage interface with four backends |
-| **Exercise content** | `exercise_data.py`, `exercise_sync.py`, `extra_exercises.json`, `curated_workouts.json`, `move_targets.json`, `progressions.json`, `form_cues.json`, `research.json` | The open exercise database, animated demos, curated workouts, skill ladders and sources |
-| **Look and feel** | `ui.py`, `.streamlit/config.toml` | Theme, shared components (tap rows, tiles, hero, tab bar, demo), and the CSS that makes Streamlit feel like a phone app |
-| **Settings** | `config.py`, `run.py` | Reads keys from `.env` / Streamlit secrets; `run.py` is the friendly launcher |
+| **Pages** (one function each) | `screens/`: `home.py`, `today.py` (Workouts), `lifts.py` (Library), `skills.py`, `progress.py`, `account.py` (You), `workouts.py` (Exercise library), `nutrition.py`, `chat.py` (FitBuddy AI), `onboarding.py`, `create.py` | Draw a screen from session state; never talk to storage directly |
+| **Flows used by several pages** | `screens/`: `playlist_builder.py`, `exercise_picker.py`, `bulk_add.py`, `video_import.py`, `plan.py` (Plan my week), `formtips.py`, `celebration.py`, `protein.py` | Multi-step flows and shared pickers |
+| **Who is signed in** | `screens/auth.py` | Local mode (your computer), Google mode (`st.login`), and the public-address safety check |
+| **Look and feel** | `screens/ui.py`, `.streamlit/config.toml` | Theme and shared templates (tap rows, pairs, grids, Back, ask-first, tab bar) |
+| **Rules** | `core/`: `training.py`, `skills_logic.py`, `research.py`, `targets.py`, `body_map.py`, `warmups.py`, `folders.py`, `tagger.py`, `segmenter.py`, ... | Progressive overload, PR detection, skill ladders, citations, what each move works. No Streamlit (checked by `tests/test_layout.py`) |
+| **Data** | `storage/`: `session_data.py` → `db.py` → `db_sqlite.py` / `db_drive.py` / `db_postgres.py` / `db_bigquery.py` | A per-session cache over one storage interface with four backends |
+| **Exercise content** | `content/`: `exercise_data.py`, `skill_media.py` and the `.json` files (curated workouts, extra exercises, move targets, skill ladders, form cues, research) | The open exercise database, animated demos, curated workouts, skill ladders and sources |
+| **Outside services** | `services/`: `ai.py` (Gemini), `gifs.py` (GIPHY), `exercise_sync.py`, `link_meta.py`, `page_import.py`, `video_links.py` | Everything that calls another service |
 
-The rule that keeps this readable: **pages call flows and rules; flows and rules call `session_data`; only
-`session_data` calls `db`.** Nothing in `training.py` imports Streamlit, which is why it can be tested with plain
-`python tests/test_training.py`.
+Imports are absolute (`from bodysync.core import training`). The rule that keeps this readable: **screens call
+rules and storage; only `session_data` calls `db`; `core` imports nothing outside `core`.** That is why the rules
+can be tested with plain `python tests/test_training.py`.
 
 ## One tap, start to finish
 

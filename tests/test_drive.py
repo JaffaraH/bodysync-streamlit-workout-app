@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import db_drive as d  # noqa: E402
+from bodysync.storage import db_drive as d  # noqa: E402
 
 
 class FakeDrive:

@@ -1,28 +1,28 @@
 # Entry point: `python run.py` (or `streamlit run homepage.py`)
 import streamlit as st
 
-import auth
-import exercise_data
-import config
-import db
-import session_data
-import ui
-from account import profile_page
-from chat import chat_page
-from create import create_page
-from home import home_page
-from lifts import lifts_page
-from nutrition import nutrition_page
-from progress import progress_page
-from skills import skills_page
-from today import today_page
-from workouts import workouts_page
+from bodysync.screens import auth
+from bodysync.content import exercise_data
+from bodysync import config
+from bodysync.storage import db
+from bodysync.storage import session_data
+from bodysync.screens import ui
+from bodysync.screens.account import profile_page
+from bodysync.screens.chat import chat_page
+from bodysync.screens.create import create_page
+from bodysync.screens.home import home_page
+from bodysync.screens.lifts import lifts_page
+from bodysync.screens.nutrition import nutrition_page
+from bodysync.screens.progress import progress_page
+from bodysync.screens.skills import skills_page
+from bodysync.screens.today import today_page
+from bodysync.screens.workouts import workouts_page
 
 st.set_page_config(page_title="BodySync", page_icon=":material/fitness_center:", layout="centered", initial_sidebar_state="auto")
 ui.inject_css()
 
 try:  # only exists in Google/Drive mode
-    from db_drive import DriveAuthError, DriveError, DriveFullError, DriveScopeError, DriveSetupError
+    from bodysync.storage.db_drive import DriveAuthError, DriveError, DriveFullError, DriveScopeError, DriveSetupError
 except Exception:  # pragma: no cover
     class DriveError(Exception):
         pass
@@ -102,7 +102,7 @@ def main():
     try:  # the first Google Drive call: if Google refuses it, say why instead of crashing
         exercise_data.set_custom(session_data.settings(username).get("custom_exercises"))  # your own exercises
         exercise_data.set_overrides(session_data.exercise_overrides(username))  # your own version of library exercises
-        import today as _today
+        from bodysync.screens import today as _today
         _today.set_curated_prefs(session_data.settings(username).get("curated_prefs"))  # renamed / hidden suggestions
         if "sess" not in st.session_state and not st.session_state.get("_live_checked"):
             st.session_state["_live_checked"] = True  # once per visit: bring back a workout left unfinished

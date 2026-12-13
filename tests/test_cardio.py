@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cardio as c  # noqa: E402
+from bodysync.core import cardio as c  # noqa: E402
 
 # --- typing a time the way people say it
 assert c.parse_time("5") == 300 and c.parse_time("5m") == 300 and c.parse_time("1.5") == 90

@@ -10,8 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import today  # noqa: E402
-import ui  # noqa: E402
+from bodysync.screens import today  # noqa: E402
+from bodysync.screens import ui  # noqa: E402
 
 # --- the Back trail (ui.trail_after) --------------------------------------------------------------------------
 t = ui.trail_after
@@ -88,8 +88,15 @@ finally:
     today.st, today.ui = real_st, real_ui
 
 
+def code(name):
+    """A file of the app by its name (e.g. "skills.py"), wherever it lives under bodysync/."""
+    hits = [p for p in (ROOT / "bodysync").rglob(name)] or [ROOT / name]
+    assert len(hits) == 1, (name, hits)
+    return hits[0]
+
+
 def src(name):
-    return (ROOT / name).read_text()
+    return code(name).read_text()
 
 
 # --- 2. Discard with logged sets asks a second time --------------------------------------------------------
@@ -127,8 +134,8 @@ assert "_pb_goto" in src("playlist_builder.py") and "back_to" in src("playlist_b
 print("all passed")
 
 # --- video import and the skill editor ask before throwing work away (audit A4, A5) -----------------------------
-import skills  # noqa: E402
-import video_import  # noqa: E402
+from bodysync.screens import skills  # noqa: E402
+from bodysync.screens import video_import  # noqa: E402
 
 real_v, real_back = video_import.st, video_import._back
 try:

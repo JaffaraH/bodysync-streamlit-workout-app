@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import config  # noqa: E402
+from bodysync import config  # noqa: E402
 
 
 def contract(db, label):
@@ -67,12 +67,12 @@ def contract(db, label):
 
 if __name__ == "__main__":
     config.DB_PATH = Path(tempfile.mkdtemp()) / "t.db"
-    import db_sqlite
+    from bodysync.storage import db_sqlite
     contract(db_sqlite, "sqlite")
     url = os.getenv("TEST_DATABASE_URL")
     if url:
         config.DATABASE_URL = url
-        import db_postgres
+        from bodysync.storage import db_postgres
         contract(db_postgres, "postgres")
     else:
         print("skip postgres (set TEST_DATABASE_URL to include it)")

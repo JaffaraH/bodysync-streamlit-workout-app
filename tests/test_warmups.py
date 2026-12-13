@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import warmups as w  # noqa: E402
+from bodysync.core import warmups as w  # noqa: E402
 
 # The owner's setup: a "Warm-ups" folder with one playlist per area.
 mine = ["Upper warm-up", "Lower warm-up", "Shoulder warm-up", "Leg day", "Push day"]

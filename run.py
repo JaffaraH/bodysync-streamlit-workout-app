@@ -102,7 +102,7 @@ def configure(args):
 def sync_exercises(quiet=False):
     """Fetch the exercise database, or pick up exercises added upstream."""
     sys.path.insert(0, str(BASE))
-    import exercise_sync
+    from bodysync.services import exercise_sync
 
     result = exercise_sync.check_for_updates(timeout=8)
     status = result["status"]

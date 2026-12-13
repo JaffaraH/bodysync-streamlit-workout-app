@@ -14,7 +14,7 @@ except ImportError:
     g.cloud = c
     sys.modules.update({"google": g, "google.cloud": c, "google.cloud.bigquery": c.bigquery})
 
-import db_bigquery as bq  # noqa: E402
+from bodysync.storage import db_bigquery as bq  # noqa: E402
 
 a, b = bq._hash("secret pw"), bq._hash("secret pw")
 assert a != b and a.startswith("pbkdf2$")                       # a random salt: equal passwords never look alike

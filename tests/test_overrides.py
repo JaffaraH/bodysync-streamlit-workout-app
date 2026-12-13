@@ -9,9 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PIL import Image  # noqa: E402
 
-import exercise_data as ed  # noqa: E402
-import exercise_overrides as xo  # noqa: E402
-import exercise_search as xs  # noqa: E402
+from bodysync.content import exercise_data as ed  # noqa: E402
+from bodysync.core import exercise_overrides as xo  # noqa: E402
+from bodysync.core import exercise_search as xs  # noqa: E402
 
 lib = ed.load_exercises()
 flutter = next(e for e in lib if e["name"] == "Flutter Kicks")

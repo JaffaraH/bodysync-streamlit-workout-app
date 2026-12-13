@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import tagger as tg  # noqa: E402
+from bodysync.core import tagger as tg  # noqa: E402
 
 LIB = [{"name": "Seated cable rows", "primaryMuscles": ["middle back"], "equipment": "cable"},
        {"name": "Standing calf raises", "primaryMuscles": ["calves"], "equipment": "machine"},
@@ -21,7 +21,7 @@ assert {k: v for k, v in tg.tag("Move 0:04").items() if k in ("muscle", "equipme
 assert tg.tag("Move 0:04", "Lower body")["muscle"] == "quadriceps"      # only a region label: a sensible default, still editable
 assert tg.tag("", "")["how"] == "none" and tg.tag(None, None)["muscle"] == ""   # never raises
 # every muscle it can give is one the library uses
-import exercise_data as ed  # noqa: E402
+from bodysync.content import exercise_data as ed  # noqa: E402
 lib = {m for e in ed.load_exercises() for m in e.get("primaryMuscles", [])}
 assert set(tg.MUSCLE_WORDS.values()) | set(tg.REGION_WORDS.values()) <= lib, set(tg.MUSCLE_WORDS.values()) - lib
 assert set(tg.REGION_OF) == lib
@@ -42,7 +42,7 @@ for n in ["plank hold", "Plank", "forearm plank", "Wall sit", "Dead hang", "L-si
 
 
 # --- why: the reasons shown under "Tags" ---------------------------------------------------------------------
-import exercise_data as _ed  # noqa: E402
+from bodysync.content import exercise_data as _ed  # noqa: E402
 _lib = _ed.load_exercises()
 _t = tg.tag("plank hold", "", _lib)
 assert tg.why(_t)[0] == '"plank" in the name points to abdominals.' and "body only" in tg.why(_t)[1]

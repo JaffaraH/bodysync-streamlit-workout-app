@@ -6,11 +6,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-import research  # noqa: E402
-import targets  # noqa: E402
+from bodysync.core import research  # noqa: E402
+from bodysync.core import targets  # noqa: E402
 
 TODAY = date(2026, 11, 24)
-WORKOUTS = json.loads((ROOT / "curated_workouts.json").read_text())["workouts"]
+WORKOUTS = json.loads((ROOT / "bodysync" / "content" / "curated_workouts.json").read_text())["workouts"]
 
 
 def logged(days_ago, exercise, reps, weight, pr=False, day="upper"):

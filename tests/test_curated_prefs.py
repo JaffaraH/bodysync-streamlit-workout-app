@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import curated_prefs as cp  # noqa: E402
+from bodysync.core import curated_prefs as cp  # noqa: E402
 
 W = [{"id": "a", "title": "Flat stomach, the honest way"}, {"id": "b", "title": "Strong knees"}]
 p, _ = cp.rename({}, "a", "  My   core plan ")
