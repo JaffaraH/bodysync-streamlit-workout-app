@@ -91,20 +91,20 @@ def _lifts_tab(username, pages, lifts, unit):
         st.write("")
     head, add = st.columns([3, 2], vertical_alignment="center")
     head.subheader("Your lifts", anchor=False)
-    if add.button("Add a lift", icon=":material/add:", key="lift_add_open", width="stretch"):
+    if add.button("Track a lift", icon=":material/add:", key="lift_add_open", width="stretch"):
         st.session_state["lift_adding"] = not st.session_state.get("lift_adding")
     if st.session_state.get("lift_adding"):
         _add_form(username, unit)
         st.divider()
+    unit_pick = st.segmented_control("Weight unit", ["lb", "kg"], default=unit, key="unit_ctl")  # also in You
+    if unit_pick and unit_pick != unit:  # shown before any lift exists, so the first workout is in the right unit
+        session_data.set_unit(username, unit_pick)
+        st.rerun()
     if not lifts:
-        st.caption("Lifts you log in a workout appear here with your best set. Or add one now.")
+        st.caption("Lifts you log in a workout appear here with your best set. Or track one now.")
         return
     st.caption("Every exercise you have logged in any workout or playlist, with your best set. It sets your starting "
                "weight next time. Tap one to see it, change it, or remove it.")
-    unit_pick = st.segmented_control("Weight unit", ["lb", "kg"], default=unit, key="unit_ctl")
-    if unit_pick and unit_pick != unit:
-        session_data.set_unit(username, unit_pick)
-        st.rerun()
     sets = session_data.all_sets(username)
     thumbs = prepare_minis([e for e in (find_exercise(l["exercise"]) for l in lifts) if e])
     for n, lift in enumerate(lifts):
@@ -413,12 +413,18 @@ def _playlist_page(username, pages, name):
     # Back goes to the folder this playlist is in right now (so moving it, or making a new one, never sends you to a
     # stale place), or to the Playlists list when it is in no folder.
     in_folder = folders.folder_of(session_data.folder_state(username), name)
-    if st.button(ui.md_escape(in_folder["name"]) if in_folder else "Playlists", icon=":material/arrow_back:", key="pl_back"):
+    label = (ui.back_label(pages, ui.came_from()) if ui.opened_here("lib_view") and ui.came_from()
+             else st.session_state.get("lib_pl_from") or (ui.md_escape(in_folder["name"]) if in_folder else "Playlists"))
+    if st.button(label, icon=":material/arrow_back:", key="pl_back"):
+        direct = ui.opened_here("lib_view") and ui.came_from()  # opened from another page (Home's week)
         st.session_state.pop("lib_view", None)
-        if in_folder:
+        came = st.session_state.pop("lib_pl_from", None)
+        if direct:
+            ui.leave_to(ui.came_from())  # back there
+        if in_folder and not came:
             st.session_state["lib_view"] = ("folder", in_folder["id"])
         else:
-            st.session_state["lib_tab_next"] = "Playlists"
+            st.session_state["lib_tab_next"] = came or "Playlists"  # the tab it was opened from
         st.rerun()
     names, by, mins, pic = _playlist_meta(username, name)
     first = next((find_exercise(n) for n in names if find_exercise(n)), None)
@@ -443,8 +449,7 @@ def _playlist_page(username, pages, name):
     with st.container(key="bs-donebar"):
         if st.button("Start", type="primary", icon=":material/play_arrow:", key="pl_go", width="stretch"):
             parts, template = _playlist_template(username, name)
-            st.session_state.pop("lib_view", None)
-            _start(username, pages, parts, template, name)
+            _start(username, pages, parts, template, name)  # the playlist stays open: Back and Done return to it
 
 
 @st.dialog(" ")
@@ -455,8 +460,7 @@ def _made_dialog(username, pages, made):
     st.caption("It's in Library > Playlists. You can put it on any day in Plan my week.")
     if st.button("Start it now", type="primary", icon=":material/play_arrow:", key="made_go", width="stretch"):
         parts, template = _playlist_template(username, name)
-        st.session_state.pop("lib_view", None)
-        _start(username, pages, parts, template, name)
+        _start(username, pages, parts, template, name)  # the playlist stays open: Back and Done return to it
     if st.button("Done", key="made_done", width="stretch"):
         st.rerun()
 
@@ -490,11 +494,13 @@ def _open_planned(username, pages, key):
         st.session_state.update(t_phase="template", t_tpl=ref, t_tpl_from="home")
         ui.to_workout(pages)
     elif kind == "rt":
-        st.session_state["lib_view"] = ("pl", ref)
+        st.session_state.update(lib_view=("pl", ref), lib_pl_from="This week")  # its Back returns to This week
+        if st.session_state.get("_here_key") != "lifts":  # tapped on Home: open it in Library (before: nothing opened)
+            ui.go("lifts")
         st.rerun()
     elif kind == "sk":
         st.session_state["sk_view"] = ("skill", ref)
-        st.switch_page(pages["skills"])
+        ui.open_page(pages, "skills")
     else:
         wp.start(username, pages, key)
 
@@ -557,13 +563,13 @@ def _this_week(username, pages):
         ui.to_workout(pages)
 
     if plan:
-        # the same kind of row as "Create your own" in Skills: at the top, so editing is the first thing you see
-        opened, _ = ui.tap_row("lib-wk-edit", "edit_calendar", "Edit your week", "Go through it day by day", icon=True)
+        # one name everywhere: Plan my week, or Change my week once there is one. The same kind of row as "Create your own" in Skills: at the top, so editing is the first thing you see
+        opened, _ = ui.tap_row("lib-wk-edit", "edit_calendar", "Change my week", "Go through it day by day", icon=True)
         if opened:
             open_planner(True)
         _week_rows(username, pages, plan)
         return
-    opened, _ = ui.tap_row("lib-wk-new", "edit_calendar", "Create your week", "Pick your days, then fill each one", icon=True)
+    opened, _ = ui.tap_row("lib-wk-new", "calendar_month", "Plan my week", "Pick your days, then fill each one", icon=True)
     if opened:
         open_planner(False)
     goal = wp.default_goal(username)
@@ -734,7 +740,7 @@ def _add_form(username, unit):
     reps = c2.number_input("Reps at that weight", 1, 100, value=None, placeholder="e.g. 5", key="new_pr_r")
     day = st.pills("Counts as", DAYS, default=guess, key=f"new_dt_{exercise}", format_func=lambda d: training.DAY_LABELS[d]) or guess
     st.caption("Why we ask: your best set picks a sensible first weight. Leave it blank and the first session finds it.")
-    if st.button("Add lift", type="primary", key="lifts_add", width="stretch"):
+    if st.button("Track it", type="primary", key="lifts_add", width="stretch"):
         if weight and not reps:
             st.error("Add the reps you did at that weight (even 1), or clear the weight.")
             return

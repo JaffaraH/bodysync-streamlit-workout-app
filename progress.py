@@ -65,7 +65,7 @@ def progress_page(username, pages):
         if a.button("Start a workout", type="primary", icon=":material/play_arrow:", width="stretch", key="pg_go"):
             ui.to_workout(pages)
         if b.button("Practise a skill", icon=":material/trending_up:", width="stretch", key="pg_sk"):
-            st.switch_page(pages["skills"])
+            ui.open_page(pages, "skills")
         return
 
     away = training.days_since(sessions[0]["performed_at"])

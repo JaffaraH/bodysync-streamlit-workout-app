@@ -87,6 +87,9 @@ def returning(username, pages, sets, lifts, ladders, skills, settings):
         walk_card(username, sets)
     if not wp:
         plan_prompt(pages)
+    import create
+
+    create.home_entry(pages)
     blocks = [lambda: skills_block(pages, ladders, skills), lambda: records_block(pages, sets, session_data.unit(username))]
     if focus != "skills":
         blocks.reverse()
@@ -165,7 +168,7 @@ def _open_planner(pages, day):
 
 def plan_prompt(pages):
     """No plan yet: one tappable row (the whole row opens the planner)."""
-    opened, _ = ui.tap_row("home-plan", "calendar_month", "Plan your week",
+    opened, _ = ui.tap_row("home-plan", "calendar_month", "Plan my week",
                            "Pick your days once. Then this page shows today's workout, ready to start.", icon=True)
     if opened:
         _open_planner(pages, None)
@@ -283,7 +286,7 @@ def planned_today(username, pages, wp, dots, trained_today):
     st.markdown("##### This week")
     import lifts as library
     library._week_rows(username, pages, wp)
-    if st.button("Edit my week", icon=":material/edit_calendar:", key="home_plan_edit", type="tertiary"):
+    if st.button("Change my week", icon=":material/edit_calendar:", key="home_plan_edit", type="tertiary"):
         for k in [k for k in st.session_state if k.startswith("wp_")]:
             del st.session_state[k]
         st.session_state.update(t_phase="plan", wp_step=3, wp_day=0, wp_edit=True)
@@ -481,7 +484,7 @@ def skills_block(pages, ladders, skills):
                 import skills as skills_page_mod  # opens the guided practice straight away
 
                 skills_page_mod.start_practice(lad)
-                st.switch_page(pages["skills"])
+                ui.open_page(pages, "skills")
     st.write("")
 
 

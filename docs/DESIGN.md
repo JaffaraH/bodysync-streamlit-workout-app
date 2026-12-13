@@ -170,4 +170,9 @@ What the research says (sources are editorial and UX-site write-ups: direction, 
 | Keep a form's values when you leave and come back | `ui.keep` / `ui.remember` |
 | Folders and which playlist is in which | `folders.py` |
 | Customize / Reset on an exercise card | `exercise_picker.customize_button_row` (one full-width button, or a `ui.pair`) |
+| Any new way to make something (playlist, exercise, skill, plan...) | add one line to `create.ITEMS` and its `create.route`; it then shows on the Create page |
+| A Back that leaves a page | `ui.back_button(pages, fallback, key)`: goes to the page you came from, named after it. Never `st.switch_page` to a fixed page for Back |
+| Opening another page straight to one view (a skill, a playlist, a form) | `ui.open_page(pages, key)` or `ui.go(key)`, so that view's Back returns here; in the view, `ui.leaves_page(view_key)` says where |
+| Starting a workout | `today._begin`: it asks first when a workout with logged sets is going. Never write `st.session_state["sess"]` yourself |
+| Before throwing away work Undo can't bring back | `ui.ask_first(key, message, "Discard", on_yes)`; set the key only when there is something to lose |
 | Show an exercise's name | `exercise_data.shown_name(name_or_record)` (the person's own name if they gave one) |

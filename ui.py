@@ -846,6 +846,26 @@ def pair(key):
         yield st.columns(2)
 
 
+def ask_first(key, message, yes_label, on_yes, no_label="Keep it"):
+    """TEMPLATE: an "are you sure?" box right under the button that asked (no pop-up, so it also works inside one).
+    Show it by setting st.session_state[key] = True (for example in a Back button's on_click, only when there is work
+    to lose). Yes runs on_yes(); either answer closes the box. Use it before anything is thrown away that Undo can't
+    bring back (marked video moves, an unsaved skill). Keep yes_label to one or two words: the box is half a phone wide."""
+    if not st.session_state.get(key):
+        return
+
+    def _answer(yes):
+        st.session_state.pop(key, None)
+        if yes:
+            on_yes()
+
+    with st.container(border=True):
+        st.warning(message, icon=":material/delete:")
+        with pair(f"ask-{key}") as (left, right):
+            left.button(yes_label, type="primary", key=f"{key}_yes", width="stretch", on_click=_answer, args=(True,))
+            right.button(no_label, key=f"{key}_no", width="stretch", on_click=_answer, args=(False,))
+
+
 def name_dialog(title, label, key, on_save, value="", placeholder="", max_chars=None, save_label="Save"):
     """Open a pop-up with one text box (a name) and Save / Cancel. One template for every "name this" moment
     (new folder, rename folder, later: rename playlist).
@@ -891,12 +911,105 @@ def confirm_dialog(title, message, confirm_label, key, on_confirm, keep_label="K
     _body()
 
 
+# --- Back that returns to where you came from (THE template for leaving a page) --------------------------------
+# homepage.py calls note_arrival() each time the page changes: the page you left goes on a short trail, and what this
+# page was opened showing (its view keys) is kept as _entry. back_button() and leave_to() then go back to the page
+# you were on, not a fixed one. Before: every Back went to one hard-wired page (Nutrition always to You, the interval
+# timer always to Home, a playlist's Start then Back to Library > This week...).
+PAGE_LABELS = {"profile": "You"}   # the tab is called You; its page title is Profile
+VIEW_KEYS = ("lib_view", "sk_view", "yc_new", "yc_bulk")  # views another page can open directly (create.route...)
+TRAIL_MAX = 10
+
+
+def trail_after(trail, left, here, going_back):
+    """Pure: the trail after moving from page `left` to page `here`. A Back move (leave_to) has already taken its
+    target off, so it adds nothing; any other move adds the page you left. Never holds the page you are on at the top,
+    never grows past TRAIL_MAX, and damaged input becomes an empty trail."""
+    trail = [t for t in (trail if isinstance(trail, list) else []) if isinstance(t, str)]
+    if not going_back and isinstance(left, str) and left and left != here:
+        trail.append(left)
+    while trail and trail[-1] == here:
+        trail.pop()
+    return trail[-TRAIL_MAX:]
+
+
+def note_arrival(left, here):
+    """homepage.py: the page changed from `left` to `here` this run."""
+    ss = st.session_state
+    going_back = bool(ss.pop("_going_back", False))
+    on_purpose = bool(ss.pop("_opened", False))
+    ss["_trail"] = trail_after(ss.get("_trail"), left, here, going_back)
+    # only a page opened on purpose (open_page, go) was opened TO something. Returning to a page, or a tab-bar tap,
+    # shows it as you left it, so no _entry then (before: a playlist left open said Back to the last page you saw)
+    ss["_entry"] = {k: ss.get(k) for k in VIEW_KEYS} if on_purpose and not going_back else {}
+
+
+def came_from():
+    """The page key to go back to, or None (opened straight from a link, or nothing before it)."""
+    trail = st.session_state.get("_trail") or []
+    return trail[-1] if trail and trail[-1] != st.session_state.get("_here_key") else None
+
+
+def opened_here(key):
+    """True when this page was opened straight to what `key` shows now (for example Create > My own skill opens the
+    Skills editor). Its Back should then leave the page, not go to the page's own list."""
+    v = (st.session_state.get("_entry") or {}).get(key)
+    return bool(v) and v == st.session_state.get(key)
+
+
+def open_page(pages, target):
+    """Open another page ON PURPOSE, usually straight to one view of it (a skill, a playlist, the builder). Its Back
+    then returns here. (A tab-bar or sidebar tap is not on purpose: a view left open there is not 'opened from'.)"""
+    st.session_state["_opened"] = True
+    st.switch_page(pages[target])
+
+
+def leave_to(target, rerun=True):
+    """Go back to `target` (a page key). rerun=False inside an on_click callback (Streamlit reruns after it anyway)."""
+    trail = st.session_state.get("_trail") or []
+    if trail and trail[-1] == target:
+        trail.pop()
+    st.session_state["_going_back"] = True
+    st.session_state["_goto"] = target
+    if rerun:
+        st.rerun()
+
+
+PAGE_NAMES = {"home": "Home", "create": "Create", "workout": "Workouts", "lifts": "Library", "skills": "Skills",
+              "progress": "Progress", "workouts": "Exercise library", "nutrition": "Nutrition", "fitbuddy": "FitBuddy AI",
+              "profile": "You"}  # for screens that don't get `pages` (same titles as homepage.py)
+
+
+def back_label(pages, target):
+    return (PAGE_LABELS.get(target) or getattr((pages or {}).get(target), "title", None) or PAGE_NAMES.get(target)
+            or "Back")
+
+
+def leaves_page(view_key):
+    """Where this view's Back should go when another page opened it straight (ui.opened_here), else None."""
+    out = came_from()
+    return out if out and opened_here(view_key) else None
+
+
+def back_button(pages, fallback, key, on_leave=None):
+    """A Back button named after where it goes: the page you came from, or `fallback` when there is none."""
+    target = came_from()
+    target = target if target in pages else fallback
+    if st.button(back_label(pages, target), icon=":material/arrow_back:", key=key):
+        if on_leave:
+            on_leave()
+        leave_to(target)
+
+
 def back_to_you(pages, forms=()):
-    """Pages opened from the You tab (Progress, Exercise library, Nutrition, FitBuddy) get a clear way back.
+    """Pages opened from the You tab (Progress, Exercise library, Nutrition, FitBuddy) get a clear way back: to the
+    page you came from (Home, Create, You...), named after it; You when there is none.
     forms: session keys of forms that can be open on the page (for example 'ex_new'). While one is open, Back closes
     it and stays on the page, so it never throws you out to You."""
     open_forms = [k for k in forms if st.session_state.get(k)]
-    if st.button("Back" if open_forms else "You", icon=":material/arrow_back:", key="back_to_you"):
+    out = came_from() if came_from() in pages else "profile"
+    stay = open_forms and not any(opened_here(k) for k in open_forms)
+    if st.button("Back" if stay else back_label(pages, out), icon=":material/arrow_back:", key="back_to_you"):
         if open_forms:
             import bulk_add
 
@@ -906,14 +1019,17 @@ def back_to_you(pages, forms=()):
                 st.session_state[f"{base}_editing"] = None
                 if k.endswith("_bulk"):
                     bulk_add.close(base)
-            st.rerun()
-        st.switch_page(pages["profile"])
+            if stay:
+                st.rerun()  # a form opened on this page: closing it is the whole step
+            # opened straight to the form (Create > My own exercise): closing it also goes back there
+        leave_to(came_from() if came_from() in pages else "profile")
 
 
 def go(page_key):
     """Change page in a way that also works from inside a pop-up (st.dialog), where st.switch_page doesn't take
     effect: remember where to go, rerun the whole app, and homepage.py switches page before drawing anything."""
     st.session_state["_goto"] = page_key
+    st.session_state["_opened"] = True  # on purpose (see open_page)
     st.rerun()
 
 

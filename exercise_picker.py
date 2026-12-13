@@ -117,13 +117,13 @@ def create_form(username, key, exercises):
     (start, finish), which become the same labelled moving demo as every other exercise."""
     import bulk_add
 
-    if st.session_state.get(f"{key}_bulk"):  # "Add many at once": one card per picture
+    if st.session_state.get(f"{key}_bulk"):  # "Make exercises from pictures": one card per picture
         bulk_add.flow(username, key, exercises)
         return
     if not st.session_state.get(f"{key}_new"):
         st.button("Create your own exercise", icon=":material/add_circle:", key=f"{key}_newbtn", type="tertiary",
                   on_click=lambda: st.session_state.update({f"{key}_new": True, f"{key}_editing": None, f"{key}_ntags": []}))
-        st.button("Add many at once", icon=":material/library_add:", key=f"{key}_bulkbtn", type="tertiary",
+        st.button("Make exercises from pictures", icon=":material/photo_library:", key=f"{key}_bulkbtn", type="tertiary",
                   on_click=bulk_add.start, args=(key,), help="Pick several pictures or GIFs: each becomes its own exercise")
         return
     editing = st.session_state.get(f"{key}_editing")
@@ -192,7 +192,8 @@ def _save_custom(username, key):
         ex = make_custom(name, st.session_state.get(f"{key}_nmus"), st.session_state.get(f"{key}_neq"),
                          st.session_state.get(f"{key}_nkind") == "Seconds", st.session_state.get(f"{key}_nsteps") or "",
                          photos, keep_demo=None if new else old_demo, tags=st.session_state.get(f"{key}_ntags"),
-                         source=(find_exercise(editing) or {}).get("source", "") if editing else "")  # keep where it came from
+                         source=(find_exercise(editing) or {}).get("source", "") if editing else "",  # keep where it came from
+                         link=(find_exercise(editing) or {}).get("link") if editing else None)  # and its video (was dropped)
     except OSError:
         st.session_state[f"{key}_nerr"] = "One of the pictures couldn't be read. Try a JPG, PNG or GIF."
         return

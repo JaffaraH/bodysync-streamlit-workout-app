@@ -228,15 +228,32 @@ def _data_url(gif):
 
 
 def _back():
+    out = ui.leaves_page("lib_view")  # opened from Create (or another page): back there
     _reset()
     st.session_state.pop("lib_view", None)
-    st.session_state["lib_tab_next"] = "Playlists"
+    if out:
+        ui.leave_to(out, rerun=False)
+    else:
+        st.session_state["lib_tab_next"] = "Playlists"
+
+
+def _back_or_ask():
+    """Marked moves aren't saved until Save: ask before Back throws them away (before: one tap lost them all)."""
+    if (_s().get("moves") or []):
+        st.session_state["vi_leave_ask"] = True
+    else:
+        _back()
 
 
 # --- page ----------------------------------------------------------------------------------------------
 def page(username, pages):
     s = _s()
-    st.button("Playlists", icon=":material/arrow_back:", key="vi_back", on_click=_back)
+    out = ui.leaves_page("lib_view")
+    st.button(ui.back_label(pages, out) if out else "Playlists", icon=":material/arrow_back:", key="vi_back",
+              on_click=_back_or_ask)
+    n = len(s.get("moves") or [])
+    ui.ask_first("vi_leave_ask", f"Leave and lose the {n} move{'s' if n != 1 else ''} you marked? They aren't saved "
+                 "until you tap Save.", "Discard", _back)  # short: two equal buttons on a phone
     st.title("Make a playlist from a video", anchor=False)
     if s.get("moves") or s.get("kind") in ("link", "video"):    # a video with no moves marked yet still shows its player
         _review(username, s)

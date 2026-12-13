@@ -241,7 +241,7 @@ def about_view(username, lad):
     """A skill before you add it: the goal, every step with its picture, and why it works."""
     import today
 
-    st.button("Back to skills", icon=":material/arrow_back:", key="sk_ab_back", on_click=_back)
+    st.button(_back_text(), icon=":material/arrow_back:", key="sk_ab_back", on_click=_back)
     ui.hero(f"{len(lad['steps'])} steps", lad["title"], lad.get("final") or lad.get("blurb", ""), _cover_url(lad))
     if lad.get("blurb"):
         st.write(lad["blurb"])
@@ -281,7 +281,7 @@ def skill_detail(username, lad):
     """Everything about one skill: the steps, your step now, change step, edit or make your own version."""
     import today
 
-    st.button("Back to skills", icon=":material/arrow_back:", key="sk_det_back", on_click=_back)
+    st.button(_back_text(), icon=":material/arrow_back:", key="sk_det_back", on_click=_back)
     st.html(today.SESSION_CSS)
     gs = session_data.skills(username).get(lad["id"])
     if not gs:
@@ -353,7 +353,15 @@ def _set_view(view):
 
 
 def _back():
+    out = ui.leaves_page("sk_view")  # opened from Library, a playlist or Create: back there, not to the skills list
     st.session_state.pop("sk_view", None)
+    if out:
+        ui.leave_to(out, rerun=False)
+
+
+def _back_text():
+    out = ui.leaves_page("sk_view")
+    return ui.back_label(None, out) if out else "Back to skills"
 
 
 def skill_section(username, lad, gs):
@@ -463,6 +471,8 @@ def start_practice(lad):
     st.session_state["skp"] = {"lid": lad["id"], "stage": "warmup", "d": 0, "set": 0, "results": [],
                                "drills_done": 0, "rest_until": None, "t0": None, "held": None}
     st.session_state.pop("sk_view", None)
+    for k in [k for k in st.session_state if str(k).startswith(f"skp_v_{lad['id']}_")]:
+        del st.session_state[k]  # every set starts fresh, not with a number left over from a practice you left
 
 
 def _stages(lad):
@@ -554,9 +564,13 @@ def _item_screen(lad, item, label, set_no, key, on_done, args):
                 + (" per side" if item.get("per_side") else "") + "</div>")
         if item.get("kind") != "hold":  # a hold keeps its how-to under the timer, so the picture and the clock fit together
             _how_to(item)
+    hold = item.get("kind") == "hold"
     if key not in st.session_state:
-        st.session_state[key] = int(item["target"])
-    if item.get("kind") == "hold":
+        # reps start at the target (one tap if you hit it, like other workout apps); a hold starts at 0 so only the
+        # clock or a typed time counts. Before: it started at the target, so Done without the timer logged a perfect
+        # hold and two such practices moved you up a step you couldn't do.
+        st.session_state[key] = 0 if hold else int(item["target"])
+    if hold:
         _hold_clock(item["target"])
         with st.container(key="bs-rest3"):
             a, b = st.columns(2)
@@ -570,12 +584,16 @@ def _item_screen(lad, item, label, set_no, key, on_done, args):
     else:
         with st.container(key="bs-big"):
             st.number_input("Reps" + (" (each side)" if item.get("per_side") else ""), 0, 500, key=key, step=1)
+    empty = hold and not p.get("t0") and not st.session_state.get(key)
+    if empty:
+        st.caption("Start the timer, or type how long you held.")
     with st.container(key="bs-donebar"):
         st.button(f"Done with set {set_no + 1}", type="primary", icon=":material/check:", key=f"{key}:done",
-                  on_click=on_done, args=args, width="stretch")
+                  on_click=on_done, args=args, width="stretch", disabled=empty)
 
 
 def _drill_done(lad, key):
+    _stop_clock(key)  # still running: the clock's time is what counts
     p = st.session_state["skp"]
     item = lad["drills"][p["d"]]
     p["t0"], p["held"] = None, None
@@ -588,6 +606,7 @@ def _drill_done(lad, key):
 
 
 def _main_done(lad, step, key):
+    _stop_clock(key)  # still running: the clock's time is what counts
     p = st.session_state["skp"]
     p["results"].append(int(st.session_state.get(key, 0) or 0))
     p["t0"], p["held"] = None, None
@@ -918,7 +937,10 @@ def _make_steps(key):
 
 def editor_view(username, lad):
     st.html(EDITOR_CSS)
-    st.button("Back", icon=":material/arrow_back:", key="sk_ed_back", on_click=_leave_editor)
+    st.button(_back_text() if ui.leaves_page("sk_view") else "Back", icon=":material/arrow_back:", key="sk_ed_back",
+              on_click=_leave_or_ask)
+    ui.ask_first("sk_leave_ask", "Leave without saving? Your changes to this skill will be lost.",
+                 "Discard", _leave_editor)  # short: two equal buttons on a phone
     st.title("Edit your skill" if lad else "Create your own skill")
     st.caption("Three parts: a name, (optional) drills you do before every practice, and the steps from easiest to the goal. "
                "You can change any of it later.")
@@ -947,6 +969,7 @@ def editor_view(username, lad):
         _row_editor("steps", n, row, len(d["steps"]))
     st.button("Add a step", icon=":material/add:", key="sk_add_step", on_click=_add_row, args=("steps",), width="stretch")
 
+    d.setdefault("start", _fingerprint(d))  # as it opened: Back compares against this
     names = [(st.session_state.get(f"sknm-{r['uid']}") or "").strip() for r in d["steps"]]
     if any(names):
         st.html('<p class="sk-ladder"><b>Your ladder:</b> ' + " &rarr; ".join(n or "(unnamed)" for n in names) + "</p>")
@@ -985,7 +1008,35 @@ def editor_view(username, lad):
 
 def _leave_editor():
     st.session_state.pop("sk_draft", None)
+    st.session_state.pop("sk_leave_ask", None)
     _back()
+
+
+def _fingerprint(d):
+    """Everything typed or picked in the editor right now (names, numbers, pictures, rows and their order), cheap to
+    compare: no pictures are read. The editor keeps the first one, so Back knows if anything changed."""
+    ss = st.session_state
+    lid = d["id"]
+
+    def rows(group):
+        return tuple((r["uid"], bool(r.get("photo")), bool(ss.get(f"skph-{r['uid']}")),
+                      *(str(ss.get(f"{p}-{r['uid']}", "")) for p in ("sknm", "skkd", "skst", "sktg", "sksd", "skhw")))
+                     for r in d.get(group) or [])
+
+    ways = tuple(sorted((str(k), str(v)) for k, v in ss.items()
+                        if str(k).startswith(("skonm-", "skokd-", "skost-", "skotg-"))))
+    return (str(ss.get(f"ed_t_{lid}", "")), str(ss.get(f"ed_f_{lid}", "")), bool(ss.get(f"ed_p_{lid}")),
+            rows("steps"), rows("drills"), ways)
+
+
+def _leave_or_ask():
+    """Back from the editor: leave at once if nothing changed, otherwise ask first (before: a draft with steps and
+    pictures was thrown away by one tap)."""
+    d = st.session_state.get("sk_draft")
+    if d and d.get("start") is not None and _fingerprint(d) != d["start"]:
+        st.session_state["sk_leave_ask"] = True
+    else:
+        _leave_editor()
 
 
 @st.dialog("Delete this skill?")

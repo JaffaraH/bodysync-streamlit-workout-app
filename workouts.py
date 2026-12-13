@@ -106,7 +106,7 @@ def _add_to_playlist(username, exercise, prefix, pages):
         if st.button("New playlist with this", icon=":material/add:", key=f"{prefix}_plnew_{ui.row_key(exercise)}",
                      width="stretch"):
             playlist_builder.start(username, picked=[name])
-            st.switch_page(pages["lifts"])
+            ui.open_page(pages, "lifts")
 
 
 # --- Explore ------------------------------------------------------------------

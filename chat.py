@@ -145,7 +145,7 @@ def _edit_day(username, pages, i, title, moves):
 
     playlist_builder.start(username, picked=[n for n, *_ in moves], name=str(title)[:40],
                            amounts={n: [s, r] for n, s, r, _ in moves}, back_to=("fitbuddy", f"fb_saved_{i}"))
-    st.switch_page(pages["lifts"])
+    ui.open_page(pages, "lifts")
 
 
 def _show_plan(username, pages, plan):

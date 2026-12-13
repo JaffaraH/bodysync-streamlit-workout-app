@@ -391,10 +391,10 @@ def _feature_tiles(username, pages, settings, ladders):
                     ui.to_workout(pages)
                 elif k == "sk":  # your skill in progress
                     leave(sk_tab_next=1)
-                    st.switch_page(pages["skills"])
+                    ui.open_page(pages, "skills")
                 else:
                     leave()
-                    st.switch_page(pages["workout"])
+                    ui.open_page(pages, "workout")
     with st.container(key="ob-foot"):
         if st.button("Go to Home", type="tertiary", key="ob_go", width="stretch"):
             leave()

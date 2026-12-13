@@ -591,7 +591,7 @@ def _start_one(username, pages, key):
         lad = _ladders(username).get(ref)
         if lad:
             skills_page.start_practice(lad)
-            st.switch_page(pages["skills"])
+            ui.open_page(pages, "skills")
 
 
 def next_planned(plan, after=None):

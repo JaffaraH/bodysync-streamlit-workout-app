@@ -9,6 +9,7 @@ import session_data
 import ui
 from account import profile_page
 from chat import chat_page
+from create import create_page
 from home import home_page
 from lifts import lifts_page
 from nutrition import nutrition_page
@@ -139,6 +140,9 @@ def main():
     def fitbuddy():
         chat_page(username, pages)
 
+    def create():
+        create_page(username, pages)
+
     pages.update(
         home=st.Page(home, title="Home", icon=":material/home:", url_path="home", default=True),
         workout=st.Page(workout, title="Workouts", icon=":material/fitness_center:", url_path="workout"),
@@ -149,6 +153,7 @@ def main():
         nutrition=st.Page(nutrition, title="Nutrition", icon=":material/restaurant:", url_path="nutrition"),
         fitbuddy=st.Page(fitbuddy, title="FitBuddy AI", icon=":material/smart_toy:", url_path="fitbuddy"),
         profile=st.Page(profile, title="Profile", icon=":material/person:", url_path="profile"),
+        create=st.Page(create, title="Create", icon=":material/add_circle:", url_path="create"),
     )
     nav = st.navigation(list(pages.values()), position="hidden")  # we draw the menu ourselves (logo first)
     goto = st.session_state.pop("_goto", None)  # a page change asked for by a button, possibly inside a pop-up
@@ -158,6 +163,7 @@ def main():
     with st.sidebar:
         ui.logo_button(pages["home"])
         st.page_link(pages["home"])
+        st.page_link(pages["create"])
         ui.nav_heading("Train")
         for key in ("workout", "lifts", "skills", "progress"):
             st.page_link(pages[key])
@@ -186,6 +192,12 @@ def main():
     here_now = nav.url_path
     st.session_state["_arrived"] = st.session_state.get("_here") != here_now  # opened from another page this run
     st.session_state["_here"] = here_now
+    here_key = next((k for k, pg in pages.items() if pg.url_path == here_now), None)
+    if st.session_state["_arrived"]:  # Back returns to where you came from (ui.back_button)
+        ui.note_arrival(st.session_state.get("_here_key"), here_key)
+    else:
+        st.session_state.pop("_opened", None)  # an "open on purpose" that stayed on this page must not leak
+    st.session_state["_here_key"] = here_key
     try:
         nav.run()
     except DriveAuthError:
@@ -195,6 +207,7 @@ def main():
     if not st.session_state.get("_focus_mode"):
         here = next((k for k, pg in pages.items() if pg.url_path == nav.url_path), None)
         here = "profile" if here in ("progress", "workouts", "nutrition", "fitbuddy") else here  # opened from You
+        here = "home" if here == "create" else here  # opened from Home (until Create has its own tab)
         ui.tab_bar(pages, here)
         ui.continue_bar(pages, here)
     _flush()

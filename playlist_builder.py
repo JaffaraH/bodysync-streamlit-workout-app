@@ -115,8 +115,12 @@ def _leave():
         _to_planner()
         return
     editing = _s().get("editing")
+    out = None if editing else ui.leaves_page("lib_view")  # a new playlist started from Create: back there
     _clear()
     st.session_state["lib_view"] = ("pl", editing) if editing else None
+    if out:
+        ui.leave_to(out, rerun=False)
+        return
     st.session_state["lib_tab_next"] = "Playlists"
 
 
@@ -136,7 +140,8 @@ def page(username, pages):
 
 # --- 1. name and focus ----------------------------------------------------------------------------
 def _step_name(username, s):
-    _top("Playlists", _leave)
+    out = ui.leaves_page("lib_view")
+    _top(ui.back_label(None, out) if out else "Playlists", _leave)
     ui.stepper(3, 0)
     st.title("New playlist", anchor=False)
     s["name"] = st.text_input("Name it", value=s["name"], placeholder="e.g. Leg day, Morning stretch", max_chars=40,
@@ -237,6 +242,10 @@ def _step_list(username, s):
 
     if s["editing"]:
         _top("Playlist", _leave)
+    elif s.get("back_to"):  # opened with a FitBuddy day: Back returns there (before: through two screens it skipped)
+        _top(ui.back_label(None, s["back_to"][0]), _leave)
+    elif s.get("back_to_plan") is not None:
+        _top("Your week", _leave)
     else:
         _top("Back", _back_to_pick, (s,))
     ui.stepper(3, 2)

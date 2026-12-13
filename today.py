@@ -84,6 +84,9 @@ def today_page(username, pages):
     if st.session_state.get("_arrived") and not meant and phase not in ("landing", "day"):
         phase = "day"  # opened from the tab bar: always the Workouts page (the bottom bar returns to a live workout)
         st.session_state["t_phase"] = phase
+        st.session_state.pop("t_pending", None)  # a start that was waiting on "replace it?" was walked away from
+    if st.session_state.get("_arrived"):  # opened straight to this step from another page: its Back leaves the page
+        st.session_state["t_entry"] = phase if meant else None
 
     if phase == "session" and "sess" in st.session_state:
         session_view(username, pages)
@@ -95,6 +98,8 @@ def today_page(username, pages):
         template_view(username, pages)
     elif phase == "lineup":
         lineup_view(username, pages)
+    elif phase == "replace":
+        replace_view(username, pages)
     elif phase == "day":
         day_view(username, pages)
     else:
@@ -104,6 +109,22 @@ def today_page(username, pages):
 def _go(phase, **extra):
     st.session_state.update(t_phase=phase, **extra)
     ui.to_top()
+
+
+def _entered(phase):
+    """This step was opened straight from another page (Home, Create, Library...), so Back should go back there."""
+    return st.session_state.get("t_entry") == phase and ui.came_from() is not None
+
+
+def _back_out(pages, phase, key, inpage_label, on_leave=None, fallback="home"):
+    """THE Back for a Workouts step: back to the page that opened it, or (opened here) to the Workouts list."""
+    if _entered(phase):
+        ui.back_button(pages, fallback, key, on_leave=lambda: (on_leave and on_leave(), _go("landing")))
+    elif st.button(inpage_label, icon=":material/arrow_back:", key=key):
+        if on_leave:
+            on_leave()
+        _go("day")
+        st.rerun()
 
 
 # --- step: when did you last train (only if there's no history) ---------------------
@@ -189,7 +210,7 @@ def _week_section(username):
     st.subheader("Your week", anchor=False)
     if plan:
         st.html(week_plan.week_html(username, plan, training.week_dots(session_data.all_sets(username))))
-        st.button("Edit my week", icon=":material/edit_calendar:", key="wk_plan_edit", on_click=_open_plan, args=(True,))
+        st.button("Change my week", icon=":material/edit_calendar:", key="wk_plan_edit", on_click=_open_plan, args=(True,))
     else:
         st.caption("Pick your training days once. Then Home shows today's workout, ready to start.")
         st.button("Plan my week", icon=":material/calendar_month:", key="wk_plan_new", on_click=_open_plan)
@@ -216,6 +237,9 @@ def _plan_nav(step):
         elif step == 3 and not st.session_state.get("wp_edit"):
             st.session_state["wp_step"] = 2
         elif step in (0, 3):
+            if _entered("plan"):  # opened from Home, Library or Create: back there
+                _go("landing")
+                ui.leave_to(ui.came_from())
             _go("day")
         elif step == 4:
             st.session_state.update(wp_step=3, wp_day=6)
@@ -605,7 +629,7 @@ def _edit_day(username, pages, day, key, at=(0, 0)):
                            name=f"{title} ({week_plan.DAYS[day][:3]})",
                            amounts={n: [int(t.get("sets") or 3), int(t.get("rep_low") or 10)] for n, t in tpl.items()},
                            back_to_plan=day)
-    st.switch_page(pages["lifts"])
+    ui.open_page(pages, "lifts")
 
 
 BARS_CSS = """<style>
@@ -756,9 +780,7 @@ def walk_view(username, pages):
     settings = session_data.settings(username)
     kind = st.session_state.get("t_walk", "brisk")
     title, meta, steps = wp.WALKS.get(kind, wp.WALKS["brisk"])
-    if st.button("Back", icon=":material/arrow_back:", key="walk_back"):
-        st.session_state.pop("t_walk_run", None)
-        st.switch_page(pages["home"])
+    _back_out(pages, "walk", "walk_back", "Workouts", on_leave=lambda: st.session_state.pop("t_walk_run", None))
     st.title(title)
     st.caption(meta)
     run = st.session_state.setdefault("t_walk_run", {"acc": 0.0, "t0": None})
@@ -1085,13 +1107,8 @@ def _hide_curated(username, w, pages):
 
 
 def _tpl_back(pages):
-    if st.session_state.get("t_tpl_from") == "home":  # opened from Home or the welcome screen
-        if st.button("Back", icon=":material/arrow_back:", key="tpl_back_home"):
-            st.session_state.pop("t_tpl_from", None)
-            _go("landing")
-            st.switch_page(pages["home"])
-    else:
-        st.button("All workouts", icon=":material/arrow_back:", on_click=_go, args=("day",), key="tpl_back")
+    """Opened from another page (Home, Library's week, Progress): back there. Opened here: All workouts."""
+    _back_out(pages, "template", "tpl_back", "All workouts", on_leave=lambda: st.session_state.pop("t_tpl_from", None))
 
 
 def template_view(username, pages):
@@ -1127,7 +1144,7 @@ def template_view(username, pages):
             import playlist_builder
             playlist_builder.start(username, picked=names, name=f"{base['title']} (my version)",
                                    amounts={e[0]: [int(e[1]), int(e[2])] for e in base["exercises"]})
-            st.switch_page(pages["lifts"])
+            ui.open_page(pages, "lifts")
         if b.button("Save as playlist", icon=":material/bookmark_add:", key="tpl_save", width="stretch"):
             _save_dialog(username, w)
     with ui.pair("tpl-mine") as (left, right):
@@ -1183,7 +1200,7 @@ def _goal_card(username, w, pages):
                              key="tpl_skill", width="stretch"):
             mine = w["skill"] in session_data.skills(username)
             st.session_state["sk_view"] = ("skill" if mine else "about", w["skill"])
-            st.switch_page(pages["skills"])
+            ui.open_page(pages, "skills")
 
 
 def _for_goal(note):
@@ -1230,28 +1247,54 @@ def _plan(username, names):
     return plan
 
 
+def _going_screen(username, new_label):
+    """TEMPLATE: 'You have a workout going'. Continue it (primary), or throw it away for a new one. Returns True once
+    the old workout has been dropped, so the caller starts the new one. Used before any start would replace it."""
+    sess = st.session_state["sess"]
+    n = logged_sets(sess)
+    st.title("You have a workout going", anchor=False)
+    st.caption(f"{sess.get('source') or 'Workout'}  ·  {n} set{'s' if n != 1 else ''} logged. "
+               "Nothing is lost if you continue it.")
+    dropped = st.button(new_label, icon=":material/restart_alt:", key="wk_new")
+    st.caption(f"Starting another throws away {'those sets' if n else 'this workout'}. To keep them, continue it, "
+               "then tap End > Finish and save." if n else "")
+    st.html(SESSION_CSS)
+    with st.container(key="bs-donebar"):
+        if st.button("Continue my workout", type="primary", icon=":material/play_arrow:", key="wk_resume",
+                     width="stretch"):
+            st.session_state.pop("t_pending", None)
+            _go("session")
+            st.rerun()
+    if dropped:
+        st.session_state.pop("sess", None)
+        session_data.clear_live(username)
+    return dropped
+
+
+def replace_view(username, pages):
+    """A Start was tapped while a workout with logged sets is going (see _begin): ask before replacing it."""
+    pending = st.session_state.get("t_pending")
+    if not pending or "sess" not in st.session_state:  # nothing to ask about any more
+        st.session_state.pop("t_pending", None)
+        _go("session" if "sess" in st.session_state else "day")
+        st.rerun()
+    name = pending.get("t_source") or "the new workout"
+    if _going_screen(username, f"Start {name} instead"):
+        st.session_state.pop("t_pending", None)
+        st.session_state.update({k: v for k, v in pending.items() if k in PENDING_KEYS and v is not None})
+        _begin(username, pending["chosen"])
+        st.rerun()
+
+
 def lineup_view(username, pages):
     """A day type was picked (Upper, Lower, Full, Build your own). If a workout is already going, offer to resume it
     first; otherwise pick today's lifts and open the ready page, where everything can be changed."""
     day = st.session_state.get("t_day", "full")
     lifts = session_data.lifts(username)
     if "sess" in st.session_state:
-        sess = st.session_state["sess"]
-        n_done = sum(1 for i in sess["items"] for r in i["rows"] if r["d"])
         st.button("Back", icon=":material/arrow_back:", on_click=_go, args=("day",))
-        st.title("You have a workout going", anchor=False)
-        st.caption(f"{sess.get('source') or 'Workout'}  ·  {n_done} set{'s' if n_done != 1 else ''} logged. "
-                   "Nothing is lost if you resume.")
-        if st.button("Start a new one instead", icon=":material/restart_alt:", key="wk_new",
-                     help="This replaces the workout in progress."):
-            st.session_state.pop("sess", None)
-            session_data.clear_live(username)
-            st.rerun()
-        st.html(SESSION_CSS)
-        with st.container(key="bs-donebar"):
-            if st.button("Resume workout", type="primary", icon=":material/play_arrow:", key="wk_resume", width="stretch"):
-                _go("session")
-                st.rerun()
+        if _going_screen(username, "Start a new one instead"):
+            st.rerun()  # the old one is gone: this view now builds the new lineup
         return
     pool = lifts if day in ("full", "custom") else [l for l in lifts if l["day_type"] in (day, "core")]
     chosen = [n for n in training.pick_lineup(lifts, "full" if day == "custom" else day, session_data.all_sets(username),
@@ -1321,9 +1364,30 @@ def _make_items(username, chosen):
     return items
 
 
+PENDING_KEYS = ("t_day", "t_template", "t_source", "t_from_page")  # what a start carries besides its moves
+
+
+def logged_sets(sess):
+    """How many sets of a live workout are ticked done. 0 for no workout or damaged data (never raises)."""
+    try:
+        return sum(1 for i in (sess or {}).get("items") or [] for r in i.get("rows") or [] if r.get("d"))
+    except (AttributeError, TypeError):
+        return 0
+
+
 def _begin(username, chosen):
     """Set up a workout and open its ready page: what's in it, a warm-up offer, and an editable plan.
-    The clock starts only when you tap Start workout."""
+    The clock starts only when you tap Start workout.
+    If a workout with logged sets is already going, nothing is replaced: the new start waits (t_pending) and the
+    Workouts page asks first (replace_view). Before: any Start anywhere silently threw the logged sets away."""
+    if logged_sets(st.session_state.get("sess")):
+        st.session_state["t_pending"] = {"chosen": list(chosen),
+                                         **{k: st.session_state.pop(k, None) for k in PENDING_KEYS}}
+        st.session_state["t_pending"]["t_from_page"] = (st.session_state["t_pending"]["t_from_page"]
+                                                        or st.session_state.get("_here_key"))  # where Start was tapped
+        st.session_state.update(t_phase="replace", t_go_session=True)
+        ui.to_top()
+        return
     chosen, block_tpl = _expand_skill_blocks(username, chosen)
     if block_tpl:
         st.session_state["t_template"] = {**(st.session_state.get("t_template") or {}), **block_tpl}
@@ -1332,7 +1396,8 @@ def _begin(username, chosen):
         "id": uuid.uuid4().hex, "day": st.session_state.get("t_day", "full"), "unit": session_data.unit(username),
         "started": None, "ready": True, "items": items, "notified": set(),
         "source": st.session_state.pop("t_source", None),
-        "from": st.session_state.pop("t_from_page", None),  # where it was started: Back and Done return there
+        # where it was started: Back and Done return there (the page you were on when you tapped Start)
+        "from": st.session_state.pop("t_from_page", None) or st.session_state.get("_here_key"),
     }
     st.session_state.pop("t_template", None)
     for k in [k for k in st.session_state if str(k).startswith("pe:")]:
@@ -1490,6 +1555,7 @@ def _focus(uid):
 
 
 def _discard():
+    st.session_state.pop("t_end_sure", None)
     st.session_state.pop("sess", None)
     session_data.clear_live(st.session_state["username"])
     _go("landing")
@@ -1500,16 +1566,6 @@ def _done_rows(item, unit):
         {"weight": training.from_unit(r["w"], unit), "reps": int(r["r"]), "row": r}
         for r in item["rows"] if r["d"] and r["r"] > 0
     ]
-
-
-@st.dialog("Discard this workout?")
-def _confirm_discard():
-    st.write("Nothing from this workout will be saved.")
-    if st.button("Yes, discard it", type="primary", key="t_discard_yes", width="stretch"):
-        _discard()
-        st.rerun()
-    if st.button("Keep going", key="t_discard_no", width="stretch"):
-        st.rerun()
 
 
 @st.fragment(run_every=1)
@@ -1731,6 +1787,7 @@ def _paused_view(username, sess, cur, done, total):
             st.rerun()
         if b.button("End workout", icon=":material/flag:", key=f"{sess['id']}:pend", width="stretch"):
             _resume(sess)
+            st.session_state.pop("t_end_sure", None)
             _end_dialog(username, done, sess)
 
 
@@ -2133,7 +2190,20 @@ def _end_dialog(username, done, sess):
         st.write("Nothing is logged yet, so there's nothing to save.")
     if st.button("Keep going", key="t_end_keep", width="stretch"):
         st.rerun()
-    if st.button("Discard workout", type="tertiary", icon=":material/delete:", key="t_end_discard", width="stretch"):
+    if done and st.session_state.get("t_end_sure"):  # logged sets: a second, explicit tap (before: one tap lost them)
+        st.warning(f"Throw away {done} logged set{'s' if done != 1 else ''}? This can't be undone.", icon=":material/delete:")
+        y, n = st.columns(2)
+        if y.button("Yes, throw away", type="primary", key="t_end_discard_yes", width="stretch"):
+            st.session_state.pop("t_end_sure", None)
+            _discard()
+            st.rerun()
+        if n.button("No", key="t_end_discard_no", width="stretch"):
+            st.session_state.pop("t_end_sure", None)
+            st.rerun(scope="fragment")
+    elif st.button("Discard workout", type="tertiary", icon=":material/delete:", key="t_end_discard", width="stretch"):
+        if done:
+            st.session_state["t_end_sure"] = True
+            st.rerun(scope="fragment")  # stay in this pop-up and ask
         _discard()
         st.rerun()
 
@@ -2281,8 +2351,9 @@ def _open_editor(sess):
 def _cancel_ready(pages):
     back = (st.session_state.pop("sess", None) or {}).get("from")
     session_data.clear_live(st.session_state["username"])
-    if back and pages and back in pages:
-        st.switch_page(pages[back])
+    if back and pages and back in pages and back != "workout":
+        _go("landing")
+        ui.leave_to(back)  # the page it was started from, as you left it (a playlist stays open)
     _go("day")
 
 
@@ -2351,6 +2422,7 @@ def session_view(username, pages=None):
     with st.container(key="keep-sess-top"):
         a, m, p, b = st.columns([1, 1.4, .4, .6], vertical_alignment="center")
         if a.button("End", icon=":material/close:", key=f"{sess['id']}:end", type="tertiary"):
+            st.session_state.pop("t_end_sure", None)
             _end_dialog(username, done, sess)
         with m:
             _elapsed_clock()
@@ -2602,6 +2674,9 @@ def celebrate(username, summary, pages):
     a, b = st.columns(2)
     back = summary.get("from") if summary.get("from") in pages else "home"  # back to where you started it
     if a.button("Done", type="primary", width="stretch", key="cel_done"):
-        ui.go(back)
+        if back == "workout":  # started from the Workouts tab: its list
+            _go("landing")
+            st.rerun()
+        ui.leave_to(back)  # back to the page it was started from
     if b.button("See progress", width="stretch", key="cel_prog"):
         ui.go("progress")

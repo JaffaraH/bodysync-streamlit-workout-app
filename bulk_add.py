@@ -1,4 +1,4 @@
-"""Add many pictures or GIFs at once.
+"""Make exercises from pictures: many pictures or GIFs at once, each one a new exercise.
 
 * Exercises: every picture or GIF becomes its own exercise. One card at a time: name it, pick the muscle and
   equipment, then "Save and next" and the next one comes up. "Discard this one" needs a second tap, so it can't
@@ -89,7 +89,7 @@ def close(key):
 def flow(username, key, exercises):
     """Draw the many-at-once flow (called by exercise_picker.create_form while it is open)."""
     ss = st.session_state
-    st.markdown("**Add many exercises**")
+    st.markdown("**Make exercises from pictures**")
     q = ss.get(f"{key}_bq")
     if q is None:
         _pick(key)
@@ -106,10 +106,10 @@ def flow(username, key, exercises):
 
 def _pick(key):
     n = st.session_state.get(f"{key}_bn", 0)
+    st.caption(f"Pick several pictures or GIFs. Each one becomes its own new exercise: you name it and choose the "
+               f"muscle, one at a time. Up to {MAX_FILES} at once.")  # read before picking, so it sits above the box
     files = st.file_uploader("Pictures or GIFs", type=TYPES, accept_multiple_files=True, key=f"{key}_bfiles{n}",
                              label_visibility="collapsed")
-    st.caption(f"Pick several pictures or GIFs. Each one becomes its own exercise: you name it and choose the muscle, "
-               f"one at a time. Up to {MAX_FILES} at once.")
     err = st.session_state.get(f"{key}_berr")
     if err:
         st.error(err)

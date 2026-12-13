@@ -22,6 +22,15 @@ def _save_focus(username):
         st.toast("Home will put this first", icon=":material/check_circle:")
 
 
+def _save_lift_unit(username):
+    """The lifting unit, also on Library > Lifts. Before: it lived only there, hidden until a first lift existed, so a
+    kg person's first workouts were logged in lb."""
+    pick = st.session_state.get("pf_lift_unit")
+    if pick in ("lb", "kg"):
+        session_data.set_unit(username, pick)
+        st.toast(f"Weights now show in {pick}", icon=":material/check_circle:")
+
+
 def _save_goal(username):
     session_data.save_settings(username, weekly_goal=int(st.session_state["pf_goal"]))
     st.toast("Weekly goal updated", icon=":material/check_circle:")
@@ -58,6 +67,10 @@ def profile_page(username, pages):
     st.toggle("Sounds", value=bool(settings.get("sound", True)), key="pf_sound",
               on_change=lambda: session_data.save_settings(username, sound=bool(st.session_state["pf_sound"])))
     st.caption("A soft chime when your rest is over, so you can look away while you rest.")
+    lift_unit = session_data.unit(username)
+    st.segmented_control("Weights you lift", ["lb", "kg"], default=lift_unit if lift_unit in ("lb", "kg") else "lb",
+                         key="pf_lift_unit", on_change=_save_lift_unit, args=(username,))
+    st.caption("Every weight in workouts, your lifts and Progress shows in this. What you logged is converted, never lost.")
     import config
     if config.GIPHY_API_KEY:
         st.toggle("Fun GIFs", value=bool(settings.get("gifs", True)), key="pf_gifs",

@@ -192,7 +192,7 @@ def ai_week_plan(username):
     with st.form("nu_week"):
         cuisines = st.multiselect("Cuisines you like", CUISINES)
         restrictions = st.multiselect("Dietary restrictions", list(HEALTH_LABELS))
-        go = st.form_submit_button("Plan my week", type="primary", disabled=not ai.is_configured())
+        go = st.form_submit_button("Plan my meals", type="primary", disabled=not ai.is_configured())
     if go:
         daily = (protein._state(username).get("weight_kg") or 0) * protein.G_PER_KG
         prompt = f"""Create a 7-day meal plan (breakfast, lunch, dinner each day).
