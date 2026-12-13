@@ -153,11 +153,8 @@ def skills_page(username, pages):
         practice_view(username, ladders[st.session_state["skp"]["lid"]])
         return
     view = st.session_state.get("sk_view")
-    if view and view[0] == "about" and view[1] in ladders:
+    if view and view[0] in ("about", "place") and view[1] in ladders:  # "place": a skill you just made
         about_view(username, ladders[view[1]])
-        return
-    if view and view[0] == "place" and view[1] in ladders:
-        placement_view(username, ladders[view[1]])
         return
     if view and view[0] in ("create", "edit"):
         editor_view(username, ladders.get(view[1]) if view[0] == "edit" else None)
@@ -171,50 +168,43 @@ def skills_page(username, pages):
         return
 
     st.title("Skills")
-    st.caption(f"Work toward things you can't do yet, one step at a time. Hit the target in {sk.CLEARS_NEEDED} "
+    st.caption(f"Learn things you can't do yet, one step at a time. Hit a step's target in {sk.CLEARS_NEEDED} "
                "practices in a row and you move up.")
     state = {k: v for k, v in session_data.skills(username).items() if k in ladders}
     active = {k: v for k, v in state.items() if not v.get("done")}
     done = {k: v for k, v in state.items() if v.get("done")}
-    tabs = ["Explore", f"In progress ({len(active)})", f"Done ({len(done)})"]
-    want = st.session_state.pop("sk_tab_next", None)
-    if want is not None:
-        st.session_state["sk_tab"] = tabs[want]
-    if st.session_state.get("sk_tab") not in tabs:
-        st.session_state["sk_tab"] = tabs[1] if active else tabs[0]
-    tab = st.segmented_control("Show", tabs, key="sk_tab", label_visibility="collapsed") or tabs[0]
-    st.write("")
-    if tab.startswith("Explore"):
-        _explore(ladders, state)
-    elif tab.startswith("In progress"):
-        if not active:
-            st.caption("Nothing in progress yet. Pick one in Explore, or make your own.")
-        for lid, gs in active.items():
-            _skill_row(username, ladders[lid], gs)
-    else:
-        if not done:
-            st.caption("Finished skills land here, so you can see how far you've come.")
-        for lid, gs in done.items():
-            _skill_row(username, ladders[lid], gs)
+    # One list, no tabs (before: Explore / In progress (0) / Done (0), so a new person opened on empty tabs and a
+    # skill you added moved to a tab you had to find). Yours first, with Start on each row; then what you can add.
+    for title, group, gkey in (("Your skills", active, "sk-mine"), ("Finished", done, "sk-done")):
+        if group:
+            st.subheader(title, anchor=False)
+            with ui.grid(gkey):
+                for lid, gs in group.items():
+                    _skill_row(username, ladders[lid], gs)
+    if state:
+        st.write("")
+    st.subheader("Add a skill" if state else "Pick a skill to start", anchor=False)
+    _explore(ladders, state)
     st.caption("General guidance, not medical advice. Stop if something hurts, and check with a professional if you have an injury.")
 
 
 def _explore(ladders, state):
-    """Skills you can add. Tap one to see what it is first; nothing starts until you choose."""
-    opened, _ = ui.tap_row("sk-create", "add", "Create your own", "Your own steps, drills and pictures", icon=True)
-    if opened:
-        _set_view(("create", None))
-        st.rerun()
+    """Skills you can add. Tap one to see its steps and pick where you are; nothing starts until you choose."""
     rest = [l for l in ladders.values() if l["id"] not in state]
+    with ui.grid("sk-add"):
+        for lad in rest:
+            extra = f" · {len(lad.get('drills') or [])} drills" if lad.get("drills") else ""
+            opened, _ = ui.tap_row(f"sk-ex-{lad['id']}", _cover_url(lad), lad["title"],
+                                   f"{len(lad['steps'])} steps{extra}", kicker="Yours" if lad.get("custom") else "")
+            if opened:
+                _set_view(("about", lad["id"]))
+                st.rerun()
+        opened, _ = ui.tap_row("sk-create", "add", "Create your own", "Your own steps, drills and pictures", icon=True)
+        if opened:
+            _set_view(("create", None))
+            st.rerun()
     if not rest:
         st.caption("You've added every skill here. Make your own for anything else.")
-    for lad in rest:
-        extra = f" · {len(lad.get('drills') or [])} drills" if lad.get("drills") else ""
-        opened, _ = ui.tap_row(f"sk-ex-{lad['id']}", _cover_url(lad), lad["title"],
-                               f"{len(lad['steps'])} steps{extra}", kicker="Yours" if lad.get("custom") else "")
-        if opened:
-            _set_view(("about", lad["id"]))
-            st.rerun()
 
 
 def demo_note(item):
@@ -238,28 +228,49 @@ def _step_pic(step, lad=None):
 
 
 def about_view(username, lad):
-    """A skill before you add it: the goal, every step with its picture, and why it works."""
+    """A skill before you add it: the goal, every step with its picture, and where you start, on one screen.
+    Tap the hardest step you can already do; the button adds the skill there (before: a second "Where are you
+    now?" screen showed the same steps again, one more tap and one more Back)."""
     import today
 
+    if lad["id"] in session_data.skills(username):  # already yours: show your skill instead
+        _set_view(("skill", lad["id"]))
+        st.rerun()
     st.button(_back_text(), icon=":material/arrow_back:", key="sk_ab_back", on_click=_back)
     ui.hero(f"{len(lad['steps'])} steps", lad["title"], lad.get("final") or lad.get("blurb", ""), _cover_url(lad))
     if lad.get("blurb"):
         st.write(lad["blurb"])
-    st.markdown("##### The steps, easiest first")
-    ui.tracklist([(_step_pic(x, lad), x["name"], _target_text(x)
-                   + "".join(f"  ·  or {o['name']}" for o in (x.get("options") or []))
-                   + (f"  ·  {demo_note(x)}" if demo_note(x) else "")) for x in lad["steps"]])
+    st.markdown("##### Where do you start?")
+    st.caption("Tap the hardest step you can already do cleanly. Not sure? Start at step 1: you move up fast if it's "
+               f"easy (hit a step's target in {sk.CLEARS_NEEDED} practices in a row). You can change it any time.")
+    key = f"sk_place_{lad['id']}"
+    chosen = min(int(st.session_state.get(key, 0) or 0), len(lad["steps"]) - 1)
+    for n, x in enumerate(lad["steps"]):
+        extra = "".join(f" · or {o['name']}" for o in (x.get("options") or [])) + (f" · {demo_note(x)}" if demo_note(x) else "")
+        opened, _ = ui.tap_row(f"place-{lad['id']}-{n}", _step_pic(x, lad), x["name"], _target_text(x) + extra,
+                               kicker=f"Step {n + 1}" + (" · you start here" if n == chosen else ""),
+                               kicker_state="now" if n == chosen else "",
+                               end="check_circle" if n == chosen else "radio_button_unchecked", end_on=n == chosen)
+        if opened:
+            st.session_state[key] = n
+            st.rerun()
     if lad.get("drills"):
         st.caption("Each practice starts with: " + ", ".join(d["name"] for d in lad["drills"]) + ".")
-    st.caption(f"Hit a step's target in {sk.CLEARS_NEEDED} practices in a row and you move up to the next one.")
     for rid in lad.get("research", []):
         why = research.why(rid)
         if why:
             st.caption("Why: " + why)
     st.html(today.SESSION_CSS)
     with st.container(key="bs-donebar"):
-        st.button("Add to my skills", type="primary", icon=":material/add:", key="sk_ab_add", width="stretch",
-                  on_click=_set_view, args=(("place", lad["id"]),))
+        if st.button(f"Add, start at step {chosen + 1}", type="primary", width="stretch", key="sk_ab_add",
+                     icon=":material/add:"):
+            state = session_data.skills(username)
+            state[lad["id"]] = sk.new_state(chosen, date.today().isoformat())
+            session_data.save_skills(username, state)
+            st.session_state.pop(key, None)
+            _set_view(("skill", lad["id"]))  # straight to your skill, with Start practice ready
+            st.toast(f"{lad['title']} added to your skills", icon=":material/check_circle:")
+            st.rerun()
 
 
 def _skill_row(username, lad, gs):
@@ -434,37 +445,6 @@ def _remove_dialog(username, lad):
 
 # ---------------------------------------------------------------------------------------------
 # placement: where do you start?
-def placement_view(username, lad):
-    """Where are you now? Each step with its picture; tap the hardest one you can already do cleanly."""
-    import today
-
-    st.button("Back", icon=":material/arrow_back:", key="sk_place_back", on_click=_set_view, args=(("about", lad["id"]),))
-    st.title("Where are you now?")
-    st.caption("Tap the hardest step you can already do cleanly. Not sure? Pick step 1: you'll move up quickly if "
-               "it's easy. You can change this any time.")
-    key = f"sk_place_{lad['id']}"
-    chosen = int(st.session_state.get(key, 0))
-    for n, x in enumerate(lad["steps"]):
-        alt = "".join(f" · or {o['name']}" for o in (x.get("options") or []))
-        opened, _ = ui.tap_row(f"place-{lad['id']}-{n}", _step_pic(x, lad), x["name"], _target_text(x) + alt,
-                               kicker=f"Step {n + 1}" + (" · chosen" if n == chosen else ""),
-                               kicker_state="now" if n == chosen else "")
-        if opened:
-            st.session_state[key] = n
-            st.rerun()
-    st.html(today.SESSION_CSS)
-    with st.container(key="bs-donebar"):
-        if st.button(f"Start at step {chosen + 1}", type="primary", width="stretch",
-                     key="sk_place_go", icon=":material/arrow_forward:"):
-            state = session_data.skills(username)
-            state[lad["id"]] = sk.new_state(chosen, date.today().isoformat())
-            session_data.save_skills(username, state)
-            st.session_state.pop(key, None)
-            _set_view(("skill", lad["id"]))  # straight to your skill, with Start practice ready
-            st.toast(f"{lad['title']} added to your skills", icon=":material/check_circle:")
-            st.rerun()
-
-
 # ---------------------------------------------------------------------------------------------
 # guided practice: warm-up -> drills -> your step, one set at a time
 def start_practice(lad):

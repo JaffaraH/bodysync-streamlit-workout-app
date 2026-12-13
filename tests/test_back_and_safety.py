@@ -179,3 +179,15 @@ finally:
     skills.st, skills._leave_editor = real_s, real_leave
 assert "ask_first(" in src("video_import.py") and "ask_first(" in src("skills.py")
 print("ask-first tests passed")
+
+# --- Library and Skills: fewer taps (Dec 2026) ----------------------------------------------------------------
+sk_src, li_src, ui_src = src("skills.py"), src("lifts.py"), src("ui.py")
+assert "def placement_view" not in sk_src, "pick-your-step lives on the skill's own page now"
+assert '("about", "place")' in sk_src, "a skill you just made still opens where you pick your step"
+assert "sk_tab" not in sk_src and "sk_tab_next" not in src("onboarding.py"), "Skills has no tabs any more"
+assert "Add, start at step" in sk_src
+assert "def grid(" in ui_src and "keep-grid-" in ui_src and "@media (min-width: 900px)" in ui_src
+r = li_src[li_src.index("def _routines"):li_src.index("\nPHASES = (")]
+assert r.index('"New playlist"') < r.index("_playlist_rows") < r.index('"New folder"') < r.index("Warm-ups and cool-downs"), \
+    "Playlists: make buttons, then your playlists, then the rare things"
+print("library and skills layout tests passed")

@@ -175,4 +175,5 @@ What the research says (sources are editorial and UX-site write-ups: direction, 
 | Opening another page straight to one view (a skill, a playlist, a form) | `ui.open_page(pages, key)` or `ui.go(key)`, so that view's Back returns here; in the view, `ui.leaves_page(view_key)` says where |
 | Starting a workout | `today._begin`: it asks first when a workout with logged sets is going. Never write `st.session_state["sess"]` yourself |
 | Before throwing away work Undo can't bring back | `ui.ask_first(key, message, "Discard", on_yes)`; set the key only when there is something to lose |
+| A list of things to pick (skills, playlists, lifts) | wrap the tap_rows in `with ui.grid(key):`: two columns on a laptop, one on a phone. Not for a week or anything read in order |
 | Show an exercise's name | `exercise_data.shown_name(name_or_record)` (the person's own name if they gave one) |

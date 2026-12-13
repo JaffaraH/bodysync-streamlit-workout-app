@@ -107,6 +107,11 @@ def _lifts_tab(username, pages, lifts, unit):
                "weight next time. Tap one to see it, change it, or remove it.")
     sets = session_data.all_sets(username)
     thumbs = prepare_minis([e for e in (find_exercise(l["exercise"]) for l in lifts) if e])
+    with ui.grid("lifts"):
+        _lift_rows(lifts, sets, thumbs, unit)
+
+
+def _lift_rows(lifts, sets, thumbs, unit):
     for n, lift in enumerate(lifts):
         name = lift["exercise"]
         hist = _history(sets, name)
@@ -163,38 +168,47 @@ def _playlist_meta(username, name):
 
 
 def _routines(username, pages):
-    """Your playlists: picture, name, how many moves and minutes. Tap one to see it, start it or change it."""
+    """Your playlists: picture, name, how many moves and minutes. Tap one to see it, start it or change it.
+    Order by how often each thing is used: the two ways to make a playlist, then your playlists and folders, then the
+    rare things (a new folder, warm-up settings) at the bottom (before: four buttons and a settings row came before
+    the first playlist)."""
     with ui.pair("pl-top") as (a, b):
         if a.button("New playlist", icon=":material/add:", key="pl_new", type="primary", width="stretch"):
             playlist_builder.start(username)
             st.rerun()
-        if b.button("New folder", icon=":material/create_new_folder:", key="fo_new", width="stretch"):
-            _new_folder_dialog(username)
-    if st.button("From a video or link", icon=":material/movie:", key="pl_import", width="stretch"):
-        st.session_state["lib_view"] = ("import",)
-        st.rerun()
-    opened, _ = ui.tap_row("pl-phases", "self_improvement", "Warm-ups and cool-downs",
-                           "Which ones are used, and make them your own", icon=True)
-    if opened:
-        st.session_state["lib_view"] = ("phases",)
-        st.rerun()
+        if b.button("From a video", icon=":material/movie:", key="pl_import", width="stretch",
+                    help="Turn a workout video or a page of exercises into a playlist"):
+            st.session_state["lib_view"] = ("import",)
+            st.rerun()
     names = session_data.routines(username)
     state = session_data.folder_state(username)
     if not names and not state["folders"]:
         st.caption("Make your own, or save any workout from Workouts (or after you finish one). "
                    "Folders keep playlists together, like ABS or Legs.")
-        return
-    for f in state["folders"]:
-        inside = folders.playlists_in(state, f["id"], names)
-        opened, _ = ui.tap_row(f"fo-{f['id']}", "folder", f["name"],
-                               f"{len(inside)} playlist{'s' if len(inside) != 1 else ''}", icon=True)
-        if opened:
-            st.session_state["lib_view"] = ("folder", f["id"])
-            st.rerun()
+    with ui.grid("pl-list"):
+        for f in state["folders"]:
+            inside = folders.playlists_in(state, f["id"], names)
+            opened, _ = ui.tap_row(f"fo-{f['id']}", "folder", f["name"],
+                                   f"{len(inside)} playlist{'s' if len(inside) != 1 else ''}", icon=True)
+            if opened:
+                st.session_state["lib_view"] = ("folder", f["id"])
+                st.rerun()
     loose = folders.unfiled(state, names)
     if state["folders"] and loose:
         st.caption("Not in a folder")
-    _playlist_rows(username, loose, "pl")
+    with ui.grid("pl-loose"):
+        _playlist_rows(username, loose, "pl")
+    st.write("")
+    with ui.grid("pl-more"):
+        opened, _ = ui.tap_row("pl-newfolder", "create_new_folder", "New folder", "Keep playlists together, like ABS or Legs",
+                               icon=True)
+        if opened:
+            _new_folder_dialog(username)
+        opened, _ = ui.tap_row("pl-phases", "self_improvement", "Warm-ups and cool-downs",
+                               "Which ones are used, and make them your own", icon=True)
+        if opened:
+            st.session_state["lib_view"] = ("phases",)
+            st.rerun()
 
 
 PHASES = (("warmup", "Warm-up"), ("cooldown", "Cool-down"))
@@ -598,6 +612,11 @@ def _recent(username, pages, limit=3):
         st.caption("Finished workouts show up here. Tap one to see it or do it again.")
         return
     unit = session_data.unit(username)
+    with ui.grid("hist"):
+        _history_rows(username, pages, sessions, unit)
+
+
+def _history_rows(username, pages, sessions, unit):
     for n, sess in enumerate(sessions):
         exercises = list(dict.fromkeys(x["exercise"] for x in sess["sets"]))
         ex = next((find_exercise(e.replace("Walk: ", "")) for e in exercises if find_exercise(e.replace("Walk: ", ""))), None)

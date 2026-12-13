@@ -866,6 +866,30 @@ def ask_first(key, message, yes_label, on_yes, no_label="Keep it"):
             right.button(no_label, key=f"{key}_no", width="stretch", on_click=_answer, args=(False,))
 
 
+GRID_CSS = """<style>
+@media (min-width: 900px) {
+  [class*="st-key-keep-grid-"] { display: grid !important; grid-template-columns: 1fr 1fr; column-gap: 1.25rem; align-items: start; }
+  [class*="st-key-keep-grid-"] > * { width: auto !important; min-width: 0; }
+}
+</style>"""
+
+
+@contextlib.contextmanager
+def grid(key):
+    """TEMPLATE for a list of tap_rows: two columns on a laptop (900 px and wider), one column on a phone, in reading
+    order (left to right, then down). Use it for lists of things to pick (skills to add, playlists), so a laptop isn't
+    one long narrow column with empty space beside it:
+
+        with ui.grid("sk-add"):
+            for lad in ladders:
+                ui.tap_row(...)
+
+    key must be unique on the page; the "keep-grid-" prefix is what GRID_CSS matches."""
+    st.html(GRID_CSS)
+    with st.container(key=f"keep-grid-{key}"):
+        yield
+
+
 def name_dialog(title, label, key, on_save, value="", placeholder="", max_chars=None, save_label="Save"):
     """Open a pop-up with one text box (a name) and Save / Cancel. One template for every "name this" moment
     (new folder, rename folder, later: rename playlist).

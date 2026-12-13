@@ -390,7 +390,7 @@ def _feature_tiles(username, pages, settings, ladders):
                     leave(t_phase="plan")
                     ui.to_workout(pages)
                 elif k == "sk":  # your skill in progress
-                    leave(sk_tab_next=1)
+                    leave()  # Skills opens with your skills at the top
                     ui.open_page(pages, "skills")
                 else:
                     leave()

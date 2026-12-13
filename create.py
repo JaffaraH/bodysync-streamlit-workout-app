@@ -34,7 +34,7 @@ def route(key, has_plan=False):
     if key == "playlist":
         return {"page": "lifts", "set": {}, "builder": True}  # playlist_builder.start sets lib_view itself
     if key == "video":
-        return {"page": "lifts", "set": {"lib_view": ("import",)}}  # as Library > Playlists > From a video or link
+        return {"page": "lifts", "set": {"lib_view": ("import",)}}  # as Library > Playlists > From a video
     if key == "exercise":  # Exercise library > Yours, with the create form already open
         return {"page": "workouts", "set": {"wk_section": "Yours", "yc_new": True, "yc_editing": None, "yc_ntags": []}}
     if key == "pictures":  # Exercise library > Yours, with Make exercises from pictures open (as bulk_add.start)
