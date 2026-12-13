@@ -114,8 +114,19 @@ def _apply_marks(s, marks, labels=None):
     s["marks"] = marks
     if labels is not None:
         s["labels"] = labels
-    names = s.get("labels", {})
+    names = dict(s.get("labels", {}))
     segs = [(float(m["start"]), float(min(m["end"], full))) for m in marks if m["start"] < full]
+    # A name the person typed stays with its move when they nudge its start or end (the move's id is made from its times).
+    typed = {m["seg"]: (st.session_state.get(f"vi_nm_{m['id']}") or "").strip() for m in s.get("moves", []) if m.get("seg")}
+    typed = {k: v for k, v in typed.items() if v}
+    for a, b in segs:
+        key = (int(a), int(b))
+        if key in names:
+            continue
+        near = next((k for k in typed if abs(k[0] - a) <= 3 or abs(k[1] - b) <= 3), None)
+        if near is not None:
+            names[key] = typed.pop(near)
+    s["labels"] = names
     new = [g for g in segs if g not in s["clips"]]
     if new:
         with st.status("Making a preview of each move...", expanded=True) as status:
@@ -123,7 +134,8 @@ def _apply_marks(s, marks, labels=None):
             with _temp(s["data"]) as path:
                 s["clips"].update(_cut_clips(path, new, bar, 0.0, 1.0, "Preview", maxlen=15))
             status.update(label="Done", state="complete")
-    s["moves"] = [{"id": f"k{a:.0f}_{b:.0f}", "seg": (a, b), "name": names.get((int(a), int(b))) or f"Move {segmenter.stamp(a)}"} for a, b in segs]
+    s["moves"] = [{"id": f"k{a:.0f}_{b:.0f}", "seg": (a, b), "named": bool(names.get((int(a), int(b)))),
+                   "name": names.get((int(a), int(b))) or f"Move {segmenter.stamp(a)}"} for a, b in segs]
     s["exact"] = True
 
 
@@ -500,7 +512,11 @@ def _review(username, s):
                 _link_card(m, s)
             else:
                 ui.demo(m["url"], max_h="26vh")
-            st.text_input("Name", value=m["name"], key=f"vi_nm_{m['id']}", max_chars=50, label_visibility="collapsed")
+            if video:     # the time-stamp name is only a stand-in: the box starts empty so it reads as a box to fill in
+                st.text_input("Name this move", value=m["name"] if m.get("named") else "", key=f"vi_nm_{m['id']}", max_chars=50,
+                              placeholder=f"e.g. Crunch with leg lift (or leave it as {m['name']})")
+            else:
+                st.text_input("Name", value=m["name"], key=f"vi_nm_{m['id']}", max_chars=50, label_visibility="collapsed")
             st.checkbox("Include", value=True, key=f"vi_in_{m['id']}")
             _tag_editor(m, s)
     chosen = [m for m in moves if st.session_state.get(f"vi_in_{m['id']}", True)]
@@ -517,6 +533,10 @@ def _review(username, s):
                            key=f"vi_each_{kind}")
     if kind != "Seconds" and any(tagger.is_hold(st.session_state.get(f"vi_nm_{m['id']}") or m["name"]) for m in chosen):
         st.caption(f"Held moves (like a plank hold) count in seconds automatically: {TIMED_SECONDS} each to start.")
+    unnamed = [m for m in chosen if video and not (st.session_state.get(f"vi_nm_{m['id']}") or "").strip()]
+    if unnamed:
+        st.caption(f"{len(unnamed)} move{'s have' if len(unnamed) != 1 else ' has'} no name yet and will be saved as "
+                   f"\"{unnamed[0]['name']}\"{' and so on' if len(unnamed) > 1 else ''}. Type a name above to change that.")
     if s.get("err"):
         st.error(s["err"])
     if st.button(f"Save {len(chosen)} move{'s' if len(chosen) != 1 else ''}", type="primary", key="vi_save",

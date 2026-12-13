@@ -150,7 +150,8 @@
         const r = await fetch(v.currentSrc || v.src, {method: "HEAD"}), type = r.headers.get("content-type") || "";
         if (!type.startsWith("video/")) why = "the app sent a web page instead of the video";
       } catch (e) { why = "the app could not be reached"; }
-      status("The video could not be loaded here (" + why + "). Pick the same video file below: it plays right here on your device and nothing is uploaded.");
+      let tried = ""; try { const u = new URL(v.currentSrc || v.src); tried = " Address tried: " + u.pathname + "."; } catch (e) {}
+      status("The video could not be loaded here (" + why + ")." + tried + " Pick the same video file below: it plays right here on your device and nothing is uploaded.");
       showLocalPicker(v);
     };
   }
