@@ -174,7 +174,7 @@ def display_create_routines():
         if username:
             # Loop over selected exercises to save each one in the playlist
             for workout_name in selected_exercises:
-                if save_workout(username, workout_name, workout_playlist, reps_sets, reps_reps, minutes):
+                if save_workout(username, workout_name, workout_playlist, reps_reps, minutes, reps_sets):
                     st.success(f"{workout_name} saved to {workout_playlist}!")
                     
                 else:

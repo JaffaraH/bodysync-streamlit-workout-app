@@ -16,9 +16,14 @@ def initialize_bigquery_client():
         return bigquery.Client()
 
 def nutrition_page(username, _):
-    age, weight, height, fitness_level, health_condition = get_user_profile_data(username)
-
     st.markdown("<h2 style='color: #B044E1;'>Explore Recipes 🥗</h2>", unsafe_allow_html=True)
+
+    user_profile_data = get_user_profile_data(username)
+    if user_profile_data is None:
+        st.warning("Please complete your profile first.")
+        return
+
+    age, weight, height, fitness_level, health_condition = user_profile_data
 
     explore_recipes(username)
 
@@ -137,7 +142,7 @@ def explore_recipes(username):
         # Configure the Gen AI API with your API key
         genai.configure(api_key=config.API_KEY)
         # Create a GenerativeModel instance
-        model = genai.GenerativeModel('gemini-pro')
+        model = genai.GenerativeModel('gemini-1.5-flash')
 
         # Generate content based on the user's input
         ai_response = model.generate_content(ai_prompt)

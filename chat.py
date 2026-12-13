@@ -6,9 +6,6 @@ import os
 import config
 from PIL import Image
 import json
-from vertexai.preview.vision_models import ImageGenerationModel
-import vertexai
-from vertexai.preview.vision_models import ImageGenerationModel
 import requests
 import google.generativeai as genai
 
@@ -45,7 +42,7 @@ def chat_page(username, _):
                 # Configure the Gen AI API with your API key
                 genai.configure(api_key=config.API_KEY)
                 # Create a GenerativeModel instance
-                model = genai.GenerativeModel('gemini-pro')
+                model = genai.GenerativeModel('gemini-1.5-flash')
 
                 # Generate content based on the user's input
                 ai_response = model.generate_content(ai_response_text)
@@ -75,7 +72,7 @@ def chat_page(username, _):
         img = Image.open(file)
         st.image(img)
         genai.configure(api_key=config.API_KEY)
-        model = genai.GenerativeModel('gemini-pro-vision')
+        model = genai.GenerativeModel('gemini-1.5-flash')
         response2 = model.generate_content([ 'Provide clear and concise instructions on how to use a specific gym machine in a well-organized bullet-point format. Include the following details: the name of the workout associated with the machine, the targeted muscle groups, step-by-step instructions on using the machine effectively.', img])
         
         response2.resolve()

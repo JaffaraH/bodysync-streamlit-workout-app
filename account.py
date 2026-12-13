@@ -12,29 +12,24 @@ def initialize_bigquery_client():
     except FileNotFoundError:
         print("Warning: Using less secure Application Default Credentials (ADC).")
         return bigquery.Client()
-def nutrition_page(username, _):
-    st.markdown("<h2 style='color: #B044E1;'>Explore Recipes 🥗</h2>", unsafe_allow_html=True)
-
-    # Get user profile data
-    user_profile_data = get_user_profile_data(username)
-    
-    # Check if user_profile_data is None
-    if user_profile_data is None:
-        st.error("Failed to retrieve user profile information.")
-        return
-    
-    age, weight, height, fitness_level, health_condition = user_profile_data
-
-    explore_recipes(username)
 
 def save_profile_info(username, age, weight, height, fitness_level, health_condition):
     try:
         bq_client = initialize_bigquery_client()
         query = f"""
         INSERT INTO `{project_id}.bodysyncusers.saved_profile` (username, age, weight, height, fitness_level, health_condition)
-        VALUES ('{username}', {age}, {weight}, {height}, '{fitness_level}', '{health_condition}')
+        VALUES (@username, @age, @weight, @height, @fitness_level, @health_condition)
         """
-        query_job = bq_client.query(query)
+        query_params = [
+            bigquery.ScalarQueryParameter("username", "STRING", username),
+            bigquery.ScalarQueryParameter("age", "INTEGER", age),
+            bigquery.ScalarQueryParameter("weight", "FLOAT", weight),
+            bigquery.ScalarQueryParameter("height", "FLOAT", height),
+            bigquery.ScalarQueryParameter("fitness_level", "STRING", fitness_level),
+            bigquery.ScalarQueryParameter("health_condition", "STRING", health_condition),
+        ]
+        job_config = bigquery.QueryJobConfig(query_parameters=query_params)
+        query_job = bq_client.query(query, job_config=job_config)
         query_job.result()
         return True  # Profile information saved successfully
     except Exception as e:
@@ -94,7 +89,7 @@ def profile_page(username, _):
     # Modified input for fitness level
     fitness_level = st.selectbox("Fitness Level", ["Beginner", "Intermediate", "Advanced"], help="Select your current fitness level.")
     
-    health_conditions = st.text_area("Health Condition (leave empty if none)", value=health_condition)
+    health_condition = st.text_area("Health Condition (leave empty if none)", value=health_condition)
 
     # Save profile info when user submits
     if st.button("Save Profile"):

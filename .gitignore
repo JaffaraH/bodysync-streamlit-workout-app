@@ -8,8 +8,11 @@ config.py
 .DS_Store
 Thumbs.db
 
-# Ignore environment variable files 
+# Ignore environment variable files
 .env
+
+# Ignore virtual environment
+.venv/
 
 # Ignore sensitive files
 config.py

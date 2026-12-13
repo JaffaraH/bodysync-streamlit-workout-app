@@ -32,9 +32,14 @@ def create_user(username, password):
         bq_client = initialize_bigquery_client()
         query = f"""
         INSERT INTO `{project_id}.bodysyncusers.user_info` (username, password)
-        VALUES ('{username}', '{hashed_password}')
+        VALUES (@username, @password)
         """
-        query_job = bq_client.query(query)
+        query_params = [
+            bigquery.ScalarQueryParameter("username", "STRING", username),
+            bigquery.ScalarQueryParameter("password", "STRING", hashed_password),
+        ]
+        job_config = bigquery.QueryJobConfig(query_parameters=query_params)
+        query_job = bq_client.query(query, job_config=job_config)
         query_job.result()
         return True
     except Exception as e:
